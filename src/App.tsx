@@ -1,0 +1,82 @@
+import { useEffect, useState } from "react";
+import { AuthScreen } from "./components/AuthScreen";
+import { GameTable } from "./components/GameTable";
+import { LeaderboardModal } from "./components/LeaderboardModal";
+import { LobbyScreen } from "./components/LobbyScreen";
+import { RulesModal } from "./components/RulesModal";
+import { subscribeToAuth } from "./services/gameService";
+import type { UserProfile } from "./types/game";
+import { soundEngine } from "./utils/sound";
+
+export default function App() {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeToAuth((nextProfile) => {
+      setProfile(nextProfile);
+      setAuthReady(true);
+      if (!nextProfile) {
+        setActiveRoomCode(null);
+      }
+    });
+    return unsub;
+  }, []);
+
+  function handleToggleMute() {
+    const next = !muted;
+    setMuted(next);
+    soundEngine.setMuted(next);
+  }
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#0D0B0A] text-[#F5EFE6] flex items-center justify-center">
+        <div className="text-center space-y-2">
+          <p className="font-display text-2xl font-bold text-[#F7F2E7]">Bluff Table</p>
+          <p className="text-xs text-[#9C8F7F]">Setting the table...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return <AuthScreen />;
+  }
+
+  return (
+    <>
+      {activeRoomCode ? (
+        <GameTable
+          roomCode={activeRoomCode}
+          profile={profile}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onOpenRules={() => setRulesOpen(true)}
+          onExitRoom={() => setActiveRoomCode(null)}
+        />
+      ) : (
+        <LobbyScreen
+          profile={profile}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          onOpenLeaderboard={() => setLeaderboardOpen(true)}
+          onOpenRules={() => setRulesOpen(true)}
+          onEnterRoom={(code) => setActiveRoomCode(code)}
+        />
+      )}
+
+      <LeaderboardModal
+        open={leaderboardOpen}
+        currentUid={profile.uid}
+        onClose={() => setLeaderboardOpen(false)}
+      />
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+    </>
+  );
+}

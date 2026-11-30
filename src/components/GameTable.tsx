@@ -271,8 +271,6 @@ export function GameTable({
     }, 3500);
     return () => window.clearTimeout(timer);
   }, [room?.lastBury?.buriedAt, lang, graphicsSettings.voiceLanguage]);
-    return () => window.clearTimeout(timer);
-  }, [room?.lastBury?.buriedAt, lang]);
 
   const occupiedSeats = useMemo(() => getOccupiedSeats(room?.seats), [room?.seats]);
   const mySeat = useMemo(

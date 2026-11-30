@@ -25,14 +25,21 @@ import type {
   ChallengeResult,
   LeaderboardEntry,
   RoomState,
+  RoomTaunt,
   SeatId,
   SeatPlayer,
-  UserProfile
+  TargetRank,
+  TauntClipKey,
+  TauntTextKey,
+  UserProfile,
+  VoiceVariant
 } from "../types/game";
 import {
+  SEAT_AVATAR_URLS,
   createBluffDeck,
   generateRoomCode,
   getAliveSeats,
+  getGenderFromAvatar,
   getNextTurnSeatId,
   getOccupiedSeats,
   isCardValidForTarget,
@@ -169,6 +176,9 @@ function normalizeRoom(raw: RoomState | null): RoomState | null {
     },
     tablePile: raw.tablePile ?? [],
     tablePileCount: raw.tablePileCount ?? (raw.tablePile?.length ?? 0),
+    buriedPile: raw.buriedPile ?? [],
+    buriedPileCount: raw.buriedPileCount ?? (raw.buriedPile?.length ?? 0),
+    lastBury: raw.lastBury ?? null,
     finishOrder: raw.finishOrder ?? [],
     lastPlay: raw.lastPlay ?? null,
     challengeResult: raw.challengeResult ?? null,
@@ -850,6 +860,9 @@ function buildDealtRound(
     turnDeadline: Date.now() + TURN_DURATION_MS,
     tablePile: [],
     tablePileCount: 0,
+    buriedPile: resetStrikes ? [] : room.buriedPile ?? [],
+    buriedPileCount: resetStrikes ? 0 : room.buriedPileCount ?? 0,
+    lastBury: resetStrikes ? null : room.lastBury ?? null,
     finishOrder: resetStrikes ? [] : room.finishOrder ?? [],
     lastPlay: null,
     challengeResult: null,
@@ -937,7 +950,8 @@ export async function startMatch(roomCode: string): Promise<void> {
 export async function playCardsFaceDown(
   roomCode: string,
   seatId: SeatId,
-  selectedCardIds: string[]
+  selectedCardIds: string[],
+  claimedRank: TargetRank
 ): Promise<void> {
   if (selectedCardIds.length < 1 || selectedCardIds.length > 3) {
     throw new Error("Select between 1 and 3 cards to play.");
@@ -950,8 +964,7 @@ export async function playCardsFaceDown(
     if (
       !normalized ||
       normalized.phase !== "playing" ||
-      normalized.turnSeatId !== seatId ||
-      !normalized.targetRank
+      normalized.turnSeatId !== seatId
     ) {
       return normalized;
     }
@@ -980,13 +993,15 @@ export async function playCardsFaceDown(
     const nextPile = [...(normalized.tablePile ?? []), ...playedCards];
     normalized.tablePile = nextPile;
     normalized.tablePileCount = nextPile.length;
+    normalized.targetRank = claimedRank;
 
     normalized.lastPlay = {
       seatId,
       playerName: seat.username,
       count: playedCards.length,
+      claimedCount: playedCards.length,
       cards: playedCards,
-      claimedRank: normalized.targetRank,
+      claimedRank,
       playedAt: Date.now()
     };
 
@@ -1032,6 +1047,101 @@ export async function playCardsFaceDown(
   }
 }
 
+/**
+ * Permanently buries 4 matching cards of the given rank ('A', 'K', 'Q') from
+ * the active player's hand into the match's buriedPile/trashPile.
+ * If this empties the player's hand, marks them finished and advances/ends the match.
+ */
+export async function buryFourOfAKind(
+  roomCode: string,
+  seatId: SeatId,
+  rank: TargetRank
+): Promise<void> {
+  let finishedMatchToSettle: { room: RoomState; winnerSeatId: SeatId } | null = null;
+
+  const applyBury = (room: RoomState | null): RoomState | null => {
+    const normalized = normalizeRoom(room);
+    if (
+      !normalized ||
+      normalized.phase !== "playing" ||
+      normalized.turnSeatId !== seatId
+    ) {
+      return normalized;
+    }
+
+    const seat = normalized.seats[String(seatId)];
+    const currentHand = normalized.hands[String(seatId)] ?? [];
+    if (!seat || seat.finishRank || seat.eliminated) return normalized;
+
+    const matching = currentHand.filter((c) => c.rank === rank);
+    if (matching.length < 4) return normalized;
+
+    const toBuryIds = new Set(matching.slice(0, 4).map((c) => c.id));
+    const buriedCards = currentHand.filter((c) => toBuryIds.has(c.id));
+    const remainingHand = currentHand.filter((c) => !toBuryIds.has(c.id));
+
+    normalized.hands[String(seatId)] = remainingHand.length > 0 ? remainingHand : null;
+    normalized.seats[String(seatId)] = {
+      ...seat,
+      cardCount: remainingHand.length
+    };
+
+    const nextBuried = [...(normalized.buriedPile ?? []), ...buriedCards];
+    normalized.buriedPile = nextBuried;
+    normalized.buriedPileCount = nextBuried.length;
+    normalized.lastBury = {
+      seatId,
+      playerName: seat.username,
+      rank,
+      count: buriedCards.length,
+      buriedAt: Date.now()
+    };
+
+    if (remainingHand.length === 0) {
+      markSeatFinishedIfEmpty(normalized, seatId);
+      const shouldSettle = normalized.pointsSettledMatchId !== normalized.matchId;
+      const winnerSeatId = finalizeMatchIfComplete(normalized);
+      if (winnerSeatId !== null && shouldSettle) {
+        finishedMatchToSettle = { room: normalized, winnerSeatId };
+        return normalized;
+      }
+
+      const nextSeat = getNextTurnSeatId(normalized.seats, normalized.hands, seatId);
+      normalized.turnSeatId = nextSeat;
+      normalized.turnDeadline = nextSeat !== null ? Date.now() + TURN_DURATION_MS : null;
+      normalized.updatedAt = Date.now();
+      return normalized;
+    }
+
+    normalized.turnDeadline = Date.now() + TURN_DURATION_MS;
+    normalized.updatedAt = Date.now();
+    return normalized;
+  };
+
+  if (!isFirebaseConfigured) {
+    mutateLocalDb((draft) => {
+      const next = applyBury(draft.rooms[roomCode] ?? null);
+      if (next) draft.rooms[roomCode] = next;
+    });
+    if (finishedMatchToSettle) {
+      const { room, winnerSeatId } = finishedMatchToSettle as { room: RoomState; winnerSeatId: SeatId };
+      await applyMatchPoints(room, winnerSeatId);
+    }
+    return;
+  }
+
+  const roomRef = ref(db, `rooms/${roomCode}`);
+  await runTransaction(roomRef, (current) => {
+    if (!current) return current;
+    return applyBury(current as RoomState);
+  });
+
+  if (finishedMatchToSettle) {
+    const { room, winnerSeatId } = finishedMatchToSettle as { room: RoomState; winnerSeatId: SeatId };
+    await applyMatchPoints(room, winnerSeatId);
+  }
+}
+
 export async function callLiar(roomCode: string, challengerSeatId: SeatId): Promise<void> {
   const applyChallenge = (room: RoomState | null): RoomState | null => {
     const normalized = normalizeRoom(room);
@@ -1039,8 +1149,7 @@ export async function callLiar(roomCode: string, challengerSeatId: SeatId): Prom
       !normalized ||
       normalized.phase !== "playing" ||
       normalized.turnSeatId !== challengerSeatId ||
-      !normalized.lastPlay ||
-      !normalized.targetRank
+      !normalized.lastPlay
     ) {
       return normalized;
     }
@@ -1049,8 +1158,9 @@ export async function callLiar(roomCode: string, challengerSeatId: SeatId): Prom
     const accused = normalized.seats[String(normalized.lastPlay.seatId)];
     if (!challenger || !accused) return normalized;
 
+    const claimedRank = normalized.lastPlay.claimedRank;
     const allValid = normalized.lastPlay.cards.every((card) =>
-      isCardValidForTarget(card, normalized.targetRank!)
+      isCardValidForTarget(card, claimedRank)
     );
     const wasBluff = !allValid;
 
@@ -1076,13 +1186,20 @@ export async function callLiar(roomCode: string, challengerSeatId: SeatId): Prom
       accusedFinishedRank = markSeatFinishedIfEmpty(normalized, accused.seatId);
     }
 
+    const callerAvatar = SEAT_AVATAR_URLS[challenger.seatId];
+    const callerGender = getGenderFromAvatar(callerAvatar);
+    const callerVariant: VoiceVariant = Math.random() < 0.5 ? "A" : "B";
+
     const result: ChallengeResult = {
       challengerSeatId: challenger.seatId,
       challengerName: challenger.username,
+      callerGender,
+      callerAvatar,
+      callerVariant,
       accusedSeatId: accused.seatId,
       accusedName: accused.username,
       cards: normalized.lastPlay.cards,
-      targetRank: normalized.targetRank,
+      targetRank: claimedRank,
       wasBluff,
       loserSeatId: loserSeat.seatId,
       loserName: loserSeat.username,
@@ -1271,6 +1388,9 @@ export async function resetRoomToLobby(roomCode: string): Promise<void> {
     normalized.turnDeadline = null;
     normalized.tablePile = [];
     normalized.tablePileCount = 0;
+    normalized.buriedPile = [];
+    normalized.buriedPileCount = 0;
+    normalized.lastBury = null;
     normalized.finishOrder = [];
     normalized.lastPlay = null;
     normalized.challengeResult = null;
@@ -1298,13 +1418,16 @@ export async function sendRoomTaunt(
   roomCode: string,
   seatId: SeatId,
   playerName: string,
-  text: string
+  text: string,
+  options?: { clipKey?: TauntClipKey; textKey?: TauntTextKey }
 ): Promise<void> {
-  const payload = {
+  const payload: RoomTaunt = {
     seatId,
     playerName,
     text,
-    sentAt: Date.now()
+    sentAt: Date.now(),
+    ...(options?.clipKey ? { clipKey: options.clipKey } : {}),
+    ...(options?.textKey ? { textKey: options.textKey } : {})
   };
 
   if (!isFirebaseConfigured) {

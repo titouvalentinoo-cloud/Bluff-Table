@@ -5,6 +5,7 @@ import {
   BookOpen,
   LogOut,
   Plus,
+  Settings,
   Trophy,
   Users,
   Volume2,
@@ -12,24 +13,30 @@ import {
 } from "lucide-react";
 import { createRoom, joinRoom, logoutUser } from "../services/gameService";
 import type { UserProfile } from "../types/game";
+import type { GameLanguage } from "../utils/graphicsSettings";
+import { getTranslations } from "../utils/i18n";
 
 const TAVERN_BG_SRC = "/src/assets/images/tavern_backdrop_1795980711021.jpg";
 
 interface LobbyScreenProps {
   profile: UserProfile;
   muted: boolean;
+  gameLanguage: GameLanguage;
   onToggleMute: () => void;
   onOpenLeaderboard: () => void;
   onOpenRules: () => void;
+  onOpenSettings: () => void;
   onEnterRoom: (roomCode: string) => void;
 }
 
 export function LobbyScreen({
   profile,
   muted,
+  gameLanguage,
   onToggleMute,
   onOpenLeaderboard,
   onOpenRules,
+  onOpenSettings,
   onEnterRoom
 }: LobbyScreenProps) {
   const [joinCode, setJoinCode] = useState("");
@@ -39,6 +46,8 @@ export function LobbyScreen({
 
   const totalMatches = profile.wins + profile.losses;
   const winRate = totalMatches > 0 ? Math.round((profile.wins / totalMatches) * 100) : 0;
+  const t = getTranslations(gameLanguage);
+  const isRtl = gameLanguage === "ar";
 
   async function handleCreateRoom() {
     setError(null);
@@ -73,7 +82,7 @@ export function LobbyScreen({
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-[#0D0B0A] text-[#F5EFE6]">
+    <div dir={isRtl ? "rtl" : "ltr"} className="relative min-h-screen flex flex-col bg-[#0D0B0A] text-[#F5EFE6]">
       {/* Subtle Tavern Background */}
       <div className="fixed inset-0 pointer-events-none z-0">
         <img
@@ -94,7 +103,7 @@ export function LobbyScreen({
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
           {/* Zone 1: Single-line brand wordmark */}
           <span className="font-display text-xl font-bold tracking-wide text-[#F7F2E7] whitespace-nowrap shrink-0">
-            Bluff Table
+            {t.brand}
           </span>
 
           {/* Zone 2: Concise single-line navigation controls */}
@@ -105,7 +114,7 @@ export function LobbyScreen({
               className="flex items-center gap-1.5 hover:text-[#F1C974] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Trophy className="w-4 h-4 shrink-0" />
-              <span>Leaderboard</span>
+              <span>{t.leaderboard}</span>
             </button>
             <button
               type="button"
@@ -113,7 +122,16 @@ export function LobbyScreen({
               className="flex items-center gap-1.5 hover:text-[#F1C974] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <BookOpen className="w-4 h-4 shrink-0" />
-              <span>Rules</span>
+              <span>{t.rules}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Open graphics and frame rate settings"
+              className="flex items-center gap-1.5 hover:text-[#F1C974] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">{t.settings}</span>
             </button>
             <button
               type="button"
@@ -126,7 +144,7 @@ export function LobbyScreen({
               ) : (
                 <Volume2 className="w-4 h-4 shrink-0" />
               )}
-              <span className="hidden sm:inline">{muted ? "Muted" : "Sound"}</span>
+              <span className="hidden sm:inline">{muted ? t.muted : t.sound}</span>
             </button>
           </nav>
 
@@ -138,7 +156,7 @@ export function LobbyScreen({
               className="px-4 py-2 rounded-lg border border-white/15 hover:border-white/30 text-xs font-medium text-[#E5DDD0] hover:text-white flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Sign Out</span>
+              <span>{t.signOut}</span>
             </button>
           </div>
         </div>
@@ -154,29 +172,25 @@ export function LobbyScreen({
           >
             <div>
               <p className="text-xs font-medium tracking-wider text-[#D4A34A] mb-1.5">
-                Seated Player Profile
+                {t.seatedProfile}
               </p>
               <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F7F2E7] tracking-tight">
                 {profile.username}
               </h1>
               <div className="flex flex-wrap items-center gap-2 text-sm text-[#A69A8A] mt-2">
-                <span>{profile.isGuest ? "Guest Session" : "Registered Member"}</span>
-                <span aria-hidden="true">·</span>
-                <span>20-Card Liar&apos;s Deck</span>
-                <span aria-hidden="true">·</span>
-                <span>4 Seats per Table</span>
+                <span>{profile.isGuest ? t.guestSession : t.registeredMember}</span>
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-6 sm:gap-10">
               <div>
-                <p className="text-xs text-[#9C8F7F]">Points</p>
+                <p className="text-xs text-[#9C8F7F]">{t.points}</p>
                 <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#F1C974] mt-0.5">
                   {profile.points.toLocaleString()}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#9C8F7F]">Wins / Losses</p>
+                <p className="text-xs text-[#9C8F7F]">{t.winsLosses}</p>
                 <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#F7F2E7] mt-0.5">
                   {profile.wins}
                   <span className="text-[#6D6256] mx-1">/</span>
@@ -184,7 +198,7 @@ export function LobbyScreen({
                 </p>
               </div>
               <div>
-                <p className="text-xs text-[#9C8F7F]">Win Rate</p>
+                <p className="text-xs text-[#9C8F7F]">{t.winRate}</p>
                 <p className="font-mono-tabular text-2xl sm:text-3xl font-bold text-[#F7F2E7] mt-0.5">
                   {winRate}%
                 </p>
@@ -210,14 +224,13 @@ export function LobbyScreen({
               <div className="space-y-3">
                 <div className="flex items-center gap-2.5 text-[#D4A34A]">
                   <Users className="w-5 h-5 shrink-0" />
-                  <span className="text-sm font-semibold">Host a Table</span>
+                  <span className="text-sm font-semibold">{t.hostTable}</span>
                 </div>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#F7F2E7]">
-                  Open a Private 4-Player Room
+                  {t.openRoomTitle}
                 </h2>
                 <p className="text-sm sm:text-base text-[#B5A998] leading-relaxed max-w-xl">
-                  Generate a 4-letter room code to invite friends from other devices or browser
-                  tabs. Fill any open seats with AI Bots to start a 2–4 player match right away.
+                  {t.openRoomDesc}
                 </p>
               </div>
 
@@ -229,7 +242,7 @@ export function LobbyScreen({
                   className="px-6 py-3.5 rounded-xl bg-[#D4A34A] hover:bg-[#E2B45E] disabled:opacity-50 text-[#14100C] font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 shrink-0" />
-                  <span>{creating ? "Creating Room..." : "Create 4-Player Room"}</span>
+                  <span>{creating ? t.creatingRoom : t.createRoom}</span>
                 </button>
                 <button
                   type="button"
@@ -237,7 +250,7 @@ export function LobbyScreen({
                   className="px-5 py-3.5 rounded-xl bg-[#241E1A] hover:bg-[#2F2721] border border-white/10 text-[#F5EFE6] font-medium text-sm flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Trophy className="w-4 h-4 text-[#D4A34A] shrink-0" />
-                  <span>View Leaderboard</span>
+                  <span>{t.viewLeaderboard}</span>
                 </button>
               </div>
             </div>
@@ -245,14 +258,11 @@ export function LobbyScreen({
             {/* Join Existing Room by 4-Letter Code */}
             <div className="lg:col-span-5 bg-[#171311] border border-white/10 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-[#C7BCAE]">Join by Code</p>
+                <p className="text-sm font-semibold text-[#C7BCAE]">{t.joinByCode}</p>
                 <h2 className="font-display text-2xl font-bold text-[#F7F2E7]">
-                  Enter an Active Table
+                  {t.enterTableTitle}
                 </h2>
-                <p className="text-sm text-[#A69A8A] leading-relaxed">
-                  Have a 4-letter room code from the table host? Type it below to claim an open
-                  seat.
-                </p>
+                <p className="text-sm text-[#A69A8A] leading-relaxed">{t.enterTableDesc}</p>
               </div>
 
               <form onSubmit={handleJoinRoom} className="space-y-4">
@@ -264,6 +274,7 @@ export function LobbyScreen({
                     id="room-code-input"
                     type="text"
                     maxLength={4}
+                    dir="ltr"
                     value={joinCode}
                     onChange={(e) =>
                       setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))
@@ -277,7 +288,7 @@ export function LobbyScreen({
                   disabled={joining || creating || joinCode.length !== 4}
                   className="w-full py-3.5 px-5 rounded-xl bg-[#26201B] hover:bg-[#332A23] disabled:opacity-45 border border-[#D4A34A]/35 text-[#F7F2E7] font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  <span>{joining ? "Joining Table..." : "Join Room"}</span>
+                  <span>{joining ? t.joiningTable : t.joinRoom}</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
               </form>

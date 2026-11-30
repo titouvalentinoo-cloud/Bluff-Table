@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  AlertTriangle,
   BookOpen,
   Bot,
   Check,
@@ -15,16 +14,20 @@ import {
   RotateCcw,
   Settings,
   Skull,
+  Sliders,
+  Trash2,
   Trophy,
   Volume2,
   VolumeX,
   X,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  AlertTriangle
 } from "lucide-react";
 import {
   addBotToSeat,
   advanceAfterReveal,
+  buryFourOfAKind,
   callLiar,
   leaveRoom,
   playCardsFaceDown,
@@ -36,16 +39,33 @@ import {
   switchSeat,
   toggleSeatReady
 } from "../services/gameService";
-import type { Card, RoomState, SeatId, UserProfile } from "../types/game";
+import type {
+  Card,
+  RoomState,
+  SeatId,
+  TargetRank,
+  TauntClipKey,
+  TauntTextKey,
+  UserProfile
+} from "../types/game";
 import {
+  SEAT_AVATAR_URLS,
   countOtherPlayersWithCards,
   decideBotAction,
+  findFourOfAKindRanks,
   formatOrdinalRank,
   getOccupiedSeats,
   getRankFullName,
-  getTableTitle,
-  isCardValidForTarget
+  pickRandomTargetRank
 } from "../utils/deck";
+import type { GraphicsSettings } from "../utils/graphicsSettings";
+import {
+  formatBuryBannerText,
+  formatBuryButtonLabel,
+  formatRankLocalized,
+  getRankClaimLabel,
+  getTranslations
+} from "../utils/i18n";
 import { soundEngine } from "../utils/sound";
 import { BluffTableScene } from "./table3d/BluffTableScene";
 
@@ -53,8 +73,10 @@ interface GameTableProps {
   roomCode: string;
   profile: UserProfile;
   muted: boolean;
+  graphicsSettings: GraphicsSettings;
   onToggleMute: () => void;
   onOpenRules: () => void;
+  onOpenSettings: () => void;
   onExitRoom: () => void;
 }
 
@@ -69,8 +91,10 @@ export function GameTable({
   roomCode,
   profile,
   muted,
+  graphicsSettings,
   onToggleMute,
   onOpenRules,
+  onOpenSettings,
   onExitRoom
 }: GameTableProps) {
   const [room, setRoom] = useState<RoomState | null>(null);
@@ -106,10 +130,18 @@ export function GameTable({
   });
 
   const botTurnGuardRef = useRef<string | null>(null);
+  const botTimerRef = useRef<number | null>(null);
   const timeoutGuardRef = useRef<string | null>(null);
   const lastPhaseSoundRef = useRef<string>("");
   const lastClaimSeenRef = useRef<number>(0);
   const lastTauntSeenRef = useRef<number>(0);
+  const lastBurySeenRef = useRef<number>(0);
+  const [activeBuryBanner, setActiveBuryBanner] = useState<string | null>(null);
+  const [postPlayTauntOpen, setPostPlayTauntOpen] = useState(false);
+
+  const lang = graphicsSettings.gameLanguage;
+  const isRtl = lang === "ar";
+  const t = getTranslations(lang);
 
   // Subscribe to real-time Firebase RTDB room updates
   useEffect(() => {
@@ -143,6 +175,15 @@ export function GameTable({
       if (room.phase === "reveal") {
         soundEngine.playTableSlam();
         soundEngine.playCallLiar();
+        const challenge = room.challengeResult;
+        const callerAvatar =
+          challenge?.callerAvatar ??
+          (challenge ? SEAT_AVATAR_URLS[challenge.challengerSeatId] : undefined);
+        soundEngine.playLiarVoice(graphicsSettings.voiceLanguage, {
+          gender: challenge?.callerGender,
+          avatarUrl: callerAvatar,
+          variant: challenge?.callerVariant
+        });
         const strikeTimer = window.setTimeout(() => soundEngine.playStrike(), 320);
         return () => window.clearTimeout(strikeTimer);
       } else if (room.phase === "finished") {
@@ -151,7 +192,13 @@ export function GameTable({
         soundEngine.playCardSnap();
       }
     }
-  }, [room?.matchId, room?.roundNumber, room?.phase, room?.tablePileCount]);
+  }, [
+    room?.matchId,
+    room?.roundNumber,
+    room?.phase,
+    room?.tablePileCount,
+    graphicsSettings.voiceLanguage
+  ]);
 
   // Show floating bold white center claim text whenever a fresh play happens
   useEffect(() => {
@@ -162,36 +209,70 @@ export function GameTable({
     if (room.lastPlay.playedAt === lastClaimSeenRef.current) return;
     lastClaimSeenRef.current = room.lastPlay.playedAt;
 
-    const rankWord = getRankFullName(room.lastPlay.claimedRank).toUpperCase();
-    const plural = room.lastPlay.count > 1 ? "S" : "";
+    const claimedCount = room.lastPlay.claimedCount ?? room.lastPlay.count;
+    const rankWord = getRankClaimLabel(room.lastPlay.claimedRank, claimedCount, lang);
     setClaimBanner({
-      text: `${room.lastPlay.playerName.toUpperCase()} CLAIMS ${room.lastPlay.count} × ${rankWord}${plural}`,
+      text: `${room.lastPlay.playerName.toUpperCase()} ${t.claimsWord}: ${claimedCount} ${rankWord}`,
       key: room.lastPlay.playedAt
     });
 
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setClaimBanner((curr) => (curr?.key === room.lastPlay?.playedAt ? null : curr));
     }, 3400);
-    return () => window.clearTimeout(t);
-  }, [room?.lastPlay?.playedAt, room?.phase]);
+    return () => window.clearTimeout(timer);
+  }, [room?.lastPlay?.playedAt, room?.phase, lang, t.claimsWord]);
 
-  // Sync incoming Emote/Taunt bubbles from Firebase RTDB
+  // Sync incoming Emote/Taunt bubbles + Voice Clips from Firebase RTDB
   useEffect(() => {
     const taunt = room?.lastTaunt;
     if (!taunt || taunt.sentAt === lastTauntSeenRef.current) return;
     if (Date.now() - taunt.sentAt > 5000) return;
     lastTauntSeenRef.current = taunt.sentAt;
-    soundEngine.playTaunt();
+    const resolvedText =
+      taunt.textKey === "notLying"
+        ? t.tauntNotLying
+        : taunt.textKey === "definitelyLying"
+          ? t.tauntDefinitelyLying
+          : taunt.text;
+
+    if (taunt.clipKey) {
+      soundEngine.playVoiceClip(taunt.clipKey, graphicsSettings.voiceLanguage, resolvedText);
+    } else {
+      soundEngine.playTaunt();
+    }
+
     setActiveTaunt({
       seatId: taunt.seatId,
       playerName: taunt.playerName,
-      text: taunt.text
+      text: resolvedText
     });
     const timer = window.setTimeout(() => {
       setActiveTaunt(null);
-    }, 3200);
+    }, 3400);
     return () => window.clearTimeout(timer);
-  }, [room?.lastTaunt?.sentAt]);
+  }, [
+    room?.lastTaunt?.sentAt,
+    graphicsSettings.voiceLanguage,
+    t.tauntNotLying,
+    t.tauntDefinitelyLying
+  ]);
+
+  // Brief status toast + voice clip whenever any player or bot buries a 4-of-a-kind set
+  useEffect(() => {
+    const bury = room?.lastBury;
+    if (!bury || bury.buriedAt === lastBurySeenRef.current) return;
+    if (Date.now() - bury.buriedAt > 5000) return;
+    lastBurySeenRef.current = bury.buriedAt;
+    soundEngine.playCardSnap();
+    soundEngine.playVoiceClip("bury", graphicsSettings.voiceLanguage);
+    setActiveBuryBanner(formatBuryBannerText(bury.playerName, bury.rank, lang));
+    const timer = window.setTimeout(() => {
+      setActiveBuryBanner(null);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [room?.lastBury?.buriedAt, lang, graphicsSettings.voiceLanguage]);
+    return () => window.clearTimeout(timer);
+  }, [room?.lastBury?.buriedAt, lang]);
 
   const occupiedSeats = useMemo(() => getOccupiedSeats(room?.seats), [room?.seats]);
   const mySeat = useMemo(
@@ -203,6 +284,8 @@ export function GameTable({
     if (!room || !mySeat) return [];
     return room.hands[String(mySeat.seatId)] ?? [];
   }, [room, mySeat]);
+
+  const buryableRanks = useMemo(() => findFourOfAKindRanks(myHand), [myHand]);
 
   const isMyTurn =
     room?.phase === "playing" &&
@@ -234,49 +317,114 @@ export function GameTable({
     };
   }, [mySeat]);
 
-  // Smart Bot AI Turn Execution (Host authoritative, 1.5s delay)
+  // Smart Bot AI Turn Execution (Host authoritative, 4000ms thinking delay)
   useEffect(() => {
-    if (!room || !isHost || room.phase !== "playing" || room.turnSeatId === null || !room.targetRank) {
+    if (botTimerRef.current !== null) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+
+    if (!room || room.phase !== "playing") {
+      botTurnGuardRef.current = null;
       return;
     }
-    const activeSeat = room.seats[String(room.turnSeatId)];
-    if (!activeSeat || !activeSeat.isBot || activeSeat.eliminated) return;
 
-    const turnKey = `${room.matchId}_${room.roundNumber}_${room.turnSeatId}_${room.tablePileCount}`;
+    if (!isHost || room.turnSeatId === null) {
+      return;
+    }
+
+    const activeSeat = room.seats[String(room.turnSeatId)];
+    if (!activeSeat || !activeSeat.isBot || activeSeat.eliminated || activeSeat.finishRank) return;
+
+    const turnKey = `${room.matchId}_${room.roundNumber}_${room.turnSeatId}_${room.tablePileCount}_${room.buriedPileCount ?? 0}`;
     if (botTurnGuardRef.current === turnKey) return;
 
-    const timer = window.setTimeout(async () => {
+    const capturedRoomCode = room.roomCode;
+    const capturedSeatId = activeSeat.seatId;
+    const capturedHand = room.hands[String(capturedSeatId)] ?? [];
+    const capturedOthers = countOtherPlayersWithCards(room.seats, room.hands, capturedSeatId);
+    const capturedLastPlay = room.lastPlay;
+    const capturedPileCount = room.tablePileCount ?? 0;
+    const capturedLastPlayerCards = capturedLastPlay
+      ? (room.seats[String(capturedLastPlay.seatId)]?.cardCount ?? 1)
+      : 1;
+
+    botTimerRef.current = window.setTimeout(async () => {
+      botTimerRef.current = null;
       if (botTurnGuardRef.current === turnKey) return;
       botTurnGuardRef.current = turnKey;
-      const botHand = room.hands[String(activeSeat.seatId)] ?? [];
-      const others = countOtherPlayersWithCards(room.seats, room.hands, activeSeat.seatId);
-      const lastPlayerCards = room.lastPlay
-        ? (room.seats[String(room.lastPlay.seatId)]?.cardCount ?? 1)
-        : 1;
+
+      // Auto-bury any 4-of-a-kind set at the start of the bot's turn
+      const botBuryRanks = findFourOfAKindRanks(capturedHand);
+      if (botBuryRanks.length > 0) {
+        try {
+          await buryFourOfAKind(capturedRoomCode, capturedSeatId, botBuryRanks[0]);
+        } catch {
+          botTurnGuardRef.current = null;
+        }
+        return;
+      }
+
       const decision = decideBotAction(
-        botHand,
-        room.lastPlay,
-        room.targetRank!,
-        others,
-        room.tablePileCount ?? 0,
-        lastPlayerCards
+        capturedHand,
+        capturedLastPlay,
+        capturedOthers,
+        capturedPileCount,
+        capturedLastPlayerCards
       );
 
       try {
         if (decision.type === "liar") {
-          await callLiar(room.roomCode, activeSeat.seatId);
+          await callLiar(capturedRoomCode, capturedSeatId);
         } else if (decision.cardIds.length > 0) {
-          await playCardsFaceDown(room.roomCode, activeSeat.seatId, decision.cardIds);
-        } else if (room.lastPlay) {
-          await callLiar(room.roomCode, activeSeat.seatId);
+          await playCardsFaceDown(
+            capturedRoomCode,
+            capturedSeatId,
+            decision.cardIds,
+            decision.claimedRank
+          );
+          if (Math.random() < 0.45) {
+            const isTruthTaunt = Math.random() < 0.55;
+            const textKey: TauntTextKey = isTruthTaunt ? "notLying" : "definitelyLying";
+            const clipKey: TauntClipKey = isTruthTaunt
+              ? Math.random() < 0.5
+                ? "truth-1"
+                : "truth-2"
+              : Math.random() < 0.5
+                ? "bluff-1"
+                : "bluff-2";
+            const text = isTruthTaunt ? t.tauntNotLying : t.tauntDefinitelyLying;
+            window.setTimeout(() => {
+              sendRoomTaunt(capturedRoomCode, capturedSeatId, activeSeat.username, text, {
+                clipKey,
+                textKey
+              }).catch(() => {});
+            }, 650);
+          }
+        } else if (capturedLastPlay) {
+          await callLiar(capturedRoomCode, capturedSeatId);
         }
       } catch {
         botTurnGuardRef.current = null;
       }
-    }, 1500);
+    }, 4000);
 
-    return () => window.clearTimeout(timer);
-  }, [room, isHost]);
+    return () => {
+      if (botTimerRef.current !== null) {
+        window.clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
+    };
+  }, [
+    room?.matchId,
+    room?.phase,
+    room?.roundNumber,
+    room?.turnSeatId,
+    room?.tablePileCount,
+    room?.buriedPileCount,
+    room?.roomCode,
+    isHost
+  ]);
 
   // 20-Second Turn Timer Expiration Auto-Action
   useEffect(() => {
@@ -293,7 +441,7 @@ export function GameTable({
 
     if (!shouldAct) return;
 
-    const turnKey = `timeout_${room.matchId}_${room.roundNumber}_${room.turnSeatId}_${room.tablePileCount}`;
+    const turnKey = `timeout_${room.matchId}_${room.roundNumber}_${room.turnSeatId}_${room.tablePileCount}_${room.buriedPileCount ?? 0}`;
     if (timeoutGuardRef.current === turnKey) return;
     timeoutGuardRef.current = turnKey;
 
@@ -305,11 +453,10 @@ export function GameTable({
         if (room.lastPlay && (hand.length === 0 || others === 0)) {
           await callLiar(room.roomCode, activeSeat.seatId);
         } else if (hand.length > 0) {
-          const validCard = room.targetRank
-            ? hand.find((c) => isCardValidForTarget(c, room.targetRank!))
-            : undefined;
-          const chosen = validCard ?? hand[0];
-          await playCardsFaceDown(room.roomCode, activeSeat.seatId, [chosen.id]);
+          const chosen = hand[0];
+          const autoRank: TargetRank =
+            chosen.rank === "JOKER" ? pickRandomTargetRank() : chosen.rank;
+          await playCardsFaceDown(room.roomCode, activeSeat.seatId, [chosen.id], autoRank);
         }
       } catch {
         timeoutGuardRef.current = null;
@@ -338,7 +485,7 @@ export function GameTable({
     });
   }
 
-  async function handlePlaySelected() {
+  async function handlePlaySelected(claimedRank: TargetRank) {
     if (!room || !mySeat || !isMyTurn || selectedIds.length === 0 || actionBusy) return;
     setActionBusy(true);
     setError(null);
@@ -346,13 +493,43 @@ export function GameTable({
     setPlayAnimTrigger((v) => v + 1);
     soundEngine.playCardSnap();
     try {
-      await playCardsFaceDown(room.roomCode, mySeat.seatId, selectedIds);
+      await playCardsFaceDown(room.roomCode, mySeat.seatId, selectedIds, claimedRank);
       setSelectedIds([]);
+      setPostPlayTauntOpen(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not play cards.");
     } finally {
       setActionBusy(false);
     }
+  }
+
+  // Auto-hide the 4-second post-play quick taunt buttons when time expires or phase changes
+  useEffect(() => {
+    if (!postPlayTauntOpen) return;
+    if (!room || room.phase !== "playing" || !room.lastPlay || room.lastPlay.seatId !== mySeat?.seatId) {
+      setPostPlayTauntOpen(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setPostPlayTauntOpen(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [postPlayTauntOpen, room?.phase, room?.lastPlay?.playedAt, mySeat?.seatId]);
+
+  async function handlePostPlayTaunt(textKey: TauntTextKey) {
+    if (!room || !mySeat) return;
+    setPostPlayTauntOpen(false);
+    const clipKey: TauntClipKey =
+      textKey === "notLying"
+        ? Math.random() < 0.5
+          ? "truth-1"
+          : "truth-2"
+        : Math.random() < 0.5
+          ? "bluff-1"
+          : "bluff-2";
+    const text = textKey === "notLying" ? t.tauntNotLying : t.tauntDefinitelyLying;
+    await sendRoomTaunt(room.roomCode, mySeat.seatId, mySeat.username, text, {
+      clipKey,
+      textKey
+    }).catch(() => {});
   }
 
   async function handleCallLiar() {
@@ -367,6 +544,22 @@ export function GameTable({
       setSelectedIds([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not call liar.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleBuryFour(rank: TargetRank) {
+    if (!room || !mySeat || !isMyTurn || actionBusy) return;
+    setActionBusy(true);
+    setError(null);
+    setInspectCards(false);
+    soundEngine.playCardSnap();
+    try {
+      await buryFourOfAKind(room.roomCode, mySeat.seatId, rank);
+      setSelectedIds([]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not bury cards.");
     } finally {
       setActionBusy(false);
     }
@@ -509,12 +702,12 @@ export function GameTable({
     room.winnerSeatId !== null ? room.seats[String(room.winnerSeatId)] ?? null : null;
 
   const latestClaimSubtitle = room.lastPlay
-    ? `${room.lastPlay.playerName} claims ${room.lastPlay.count} × ${getRankFullName(room.lastPlay.claimedRank).toUpperCase()}${room.lastPlay.count > 1 ? "S" : ""}`
+    ? `${room.lastPlay.playerName} ${t.claimsWord.toLowerCase()}: ${room.lastPlay.claimedCount ?? room.lastPlay.count} ${getRankClaimLabel(room.lastPlay.claimedRank, room.lastPlay.claimedCount ?? room.lastPlay.count, lang)}`
     : room.phase === "lobby"
-      ? `Room ${room.roomCode} · ${occupiedSeats.length}/4 seated`
+      ? `${t.room} ${room.roomCode} · ${occupiedSeats.length}/4 ${t.seatedCount}`
       : room.turnSeatId !== null
-        ? `${room.seats[String(room.turnSeatId)]?.username ?? "Player"} to lead`
-        : "Drag screen to look around";
+        ? `${room.seats[String(room.turnSeatId)]?.username ?? "Player"} ${t.toPlayDeclare}`
+        : t.dragToLook;
 
   return (
     <div
@@ -543,24 +736,25 @@ export function GameTable({
         playAnimTrigger={playAnimTrigger}
         slamAnimTrigger={slamAnimTrigger}
         activeTaunt={activeTaunt ? { seatId: activeTaunt.seatId, text: activeTaunt.text } : null}
+        graphicsSettings={graphicsSettings}
       />
 
       {/* ==================================================================== */}
-      {/* TOP HUD BAR: TOP-LEFT TABLE HEADER · TOP-CENTER STRIKES · TOP-RIGHT  */}
+      {/* TOP HUD BAR: TOP-LEFT TABLE HEADER · TOP-CENTER CARDS · TOP-RIGHT    */}
       {/* ==================================================================== */}
-      <header className="pointer-events-none absolute top-0 inset-x-0 z-20 px-4 sm:px-6 pt-4 flex items-start justify-between gap-4">
+      <header
+        dir={isRtl ? "rtl" : "ltr"}
+        className="pointer-events-none absolute top-0 inset-x-0 z-20 px-4 sm:px-6 pt-4 flex items-start justify-between gap-4"
+      >
         {/* Top-Left: Bold Condensed Gold/White Table Header + Latest Claim Subtitle */}
         <div className="pointer-events-auto max-w-[54vw] sm:max-w-md">
           <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-wide leading-none drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
             {room.phase === "lobby" ? (
-              <span className="text-[#F1C974]">ROOM {room.roomCode}</span>
+              <span className="text-[#F1C974]">
+                {t.room} {room.roomCode}
+              </span>
             ) : (
-              <>
-                <span className="text-[#F1C974]">
-                  {getTableTitle(room.targetRank).split(" ")[0]}
-                </span>{" "}
-                <span className="text-white">TABLE</span>
-              </>
+              <span className="text-[#F1C974]">{t.brand}</span>
             )}
           </h1>
           <p className="mt-1.5 text-xs sm:text-sm font-semibold text-[#E5DDD0] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
@@ -568,45 +762,70 @@ export function GameTable({
           </p>
           {mySeat && (
             <p className="mt-0.5 text-[11px] font-medium text-[#D4A34A] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
-              Seat {mySeat.seatId + 1} · {mySeat.username}
+              {t.seatLabel} {mySeat.seatId + 1} · {mySeat.username}
             </p>
           )}
         </div>
 
-        {/* Top-Center: Compact Card Count / Finish Badge + Pile Count + Turn Timer */}
-        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-4 flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-[#120E0C]/85 border border-[#D4A34A]/30 shadow-xl">
-          <div className="flex items-center gap-1.5" aria-label="Your hand status">
-            {mySeat?.finishRank ? (
-              <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#86EFAC]">
-                {formatOrdinalRank(mySeat.finishRank)} Place
-              </span>
-            ) : (
-              <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#F7F2E7]">
-                {myHand.length} {myHand.length === 1 ? "Card" : "Cards"}
-              </span>
+        {/* Top-Center: Compact Card Count / Finish Badge + Pile Count + Turn Timer + Local Claim Badge */}
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-4 flex flex-col items-center gap-2.5">
+          <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-[#120E0C]/85 border border-[#D4A34A]/30 shadow-xl">
+            <div className="flex items-center gap-1.5" aria-label="Your hand status">
+              {mySeat?.finishRank ? (
+                <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#86EFAC]">
+                  {formatRankLocalized(mySeat.finishRank, lang)}
+                </span>
+              ) : (
+                <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#F7F2E7]">
+                  {myHand.length} {myHand.length === 1 ? t.cardSingular : t.cardPlural}
+                </span>
+              )}
+            </div>
+            {room.phase === "playing" && (
+              <>
+                <span aria-hidden="true" className="text-[#5C5147]">
+                  ·
+                </span>
+                <span className="font-mono-tabular text-xs sm:text-sm font-semibold text-[#C7BCAE]">
+                  {t.pileLabel}: {room.tablePileCount ?? 0}
+                </span>
+                <span aria-hidden="true" className="text-[#5C5147]">
+                  ·
+                </span>
+                <span className="font-mono-tabular text-xs sm:text-sm font-semibold text-[#86EFAC]">
+                  {t.trashLabel}: {room.buriedPileCount ?? 0}
+                </span>
+                <span aria-hidden="true" className="text-[#5C5147]">
+                  ·
+                </span>
+                <div
+                  className={`flex items-center gap-1 font-mono-tabular text-xs sm:text-sm font-bold ${
+                    secondsLeft <= 5 ? "text-[#F87171]" : "text-[#F1C974]"
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{secondsLeft}s</span>
+                </div>
+              </>
             )}
           </div>
-          {room.phase === "playing" && (
-            <>
-              <span aria-hidden="true" className="text-[#5C5147]">
-                ·
-              </span>
-              <span className="font-mono-tabular text-xs sm:text-sm font-semibold text-[#C7BCAE]">
-                Pile: {room.tablePileCount ?? 0}
-              </span>
-              <span aria-hidden="true" className="text-[#5C5147]">
-                ·
-              </span>
+
+          {room.phase === "playing" &&
+            room.lastPlay &&
+            mySeat &&
+            room.lastPlay.seatId === mySeat.seatId && (
               <div
-                className={`flex items-center gap-1 font-mono-tabular text-xs sm:text-sm font-bold ${
-                  secondsLeft <= 5 ? "text-[#F87171]" : "text-[#F1C974]"
-                }`}
+                className="w-[90px] h-[90px] rounded-2xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_10px_28px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1.5 select-none"
+                aria-label={`Your active claim: ${room.lastPlay.claimedCount ?? room.lastPlay.count} ${room.lastPlay.claimedRank}`}
               >
-                <Clock className="w-3.5 h-3.5" />
-                <span>{secondsLeft}s</span>
+                <span className="font-mono-tabular text-4xl font-black leading-none text-[#111111]">
+                  {room.lastPlay.claimedCount ?? room.lastPlay.count}
+                </span>
+                <span className="font-display text-4xl font-black leading-none text-[#DC2626]">
+                  {room.lastPlay.claimedRank}
+                </span>
               </div>
-            </>
-          )}
+            )}
         </div>
 
         {/* Top-Right: Clean Circular White Gear/Settings Button */}
@@ -625,22 +844,40 @@ export function GameTable({
           </button>
 
           {settingsOpen && (
-            <div className="absolute right-0 mt-2.5 w-52 rounded-xl bg-[#161210] border border-[#D4A34A]/30 shadow-2xl py-1.5 text-sm text-[#F5EFE6]">
+            <div
+              dir={isRtl ? "rtl" : "ltr"}
+              className="absolute right-0 mt-2.5 w-52 rounded-xl bg-[#161210] border border-[#D4A34A]/30 shadow-2xl py-1.5 text-sm text-[#F5EFE6]"
+            >
               <button
                 type="button"
                 onClick={() => {
                   handleCopyCode();
                   setSettingsOpen(false);
                 }}
-                className="w-full px-4 py-2.5 text-left hover:bg-white/5 flex items-center justify-between gap-2 cursor-pointer"
+                className={`w-full px-4 py-2.5 hover:bg-white/5 flex items-center justify-between gap-2 cursor-pointer ${
+                  isRtl ? "text-right" : "text-left"
+                }`}
               >
                 <span className="flex items-center gap-2.5">
                   <Copy className="w-4 h-4 text-[#D4A34A]" />
-                  <span>Copy Code</span>
+                  <span>{t.copyCode}</span>
                 </span>
                 <span className="font-mono-tabular text-xs font-bold text-[#F1C974]">
-                  {copied ? "Copied" : room.roomCode}
+                  {copied ? t.copied : room.roomCode}
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                  setSettingsOpen(false);
+                }}
+                className={`w-full px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 cursor-pointer ${
+                  isRtl ? "text-right" : "text-left"
+                }`}
+              >
+                <Sliders className="w-4 h-4 text-[#D4A34A]" />
+                <span>{t.graphicsAndFps}</span>
               </button>
               <button
                 type="button"
@@ -648,10 +885,12 @@ export function GameTable({
                   onOpenRules();
                   setSettingsOpen(false);
                 }}
-                className="w-full px-4 py-2.5 text-left hover:bg-white/5 flex items-center gap-2.5 cursor-pointer"
+                className={`w-full px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 cursor-pointer ${
+                  isRtl ? "text-right" : "text-left"
+                }`}
               >
                 <BookOpen className="w-4 h-4 text-[#D4A34A]" />
-                <span>Game Rules</span>
+                <span>{t.gameRules}</span>
               </button>
               <button
                 type="button"
@@ -659,23 +898,27 @@ export function GameTable({
                   onToggleMute();
                   setSettingsOpen(false);
                 }}
-                className="w-full px-4 py-2.5 text-left hover:bg-white/5 flex items-center gap-2.5 cursor-pointer"
+                className={`w-full px-4 py-2.5 hover:bg-white/5 flex items-center gap-2.5 cursor-pointer ${
+                  isRtl ? "text-right" : "text-left"
+                }`}
               >
                 {muted ? (
                   <VolumeX className="w-4 h-4 text-[#A69A8A]" />
                 ) : (
                   <Volume2 className="w-4 h-4 text-[#D4A34A]" />
                 )}
-                <span>{muted ? "Sound: Off" : "Sound: On"}</span>
+                <span>{muted ? t.soundOff : t.soundOn}</span>
               </button>
               <div className="my-1 border-t border-white/10" />
               <button
                 type="button"
                 onClick={handleLeave}
-                className="w-full px-4 py-2.5 text-left hover:bg-[#451414]/60 text-[#FCA5A5] flex items-center gap-2.5 cursor-pointer"
+                className={`w-full px-4 py-2.5 hover:bg-[#451414]/60 text-[#FCA5A5] flex items-center gap-2.5 cursor-pointer ${
+                  isRtl ? "text-right" : "text-left"
+                }`}
               >
                 <LogOut className="w-4 h-4" />
-                <span>Leave Room</span>
+                <span>{t.leaveRoom}</span>
               </button>
             </div>
           )}
@@ -705,6 +948,17 @@ export function GameTable({
           </div>
         )}
 
+        {/* 4-of-a-Kind Bury Status Toast */}
+        {activeBuryBanner && (
+          <div
+            dir={isRtl ? "rtl" : "ltr"}
+            className="px-4 py-1.5 rounded-xl bg-[#143322]/92 border border-[#4ADE80]/55 text-[#DCFCE7] text-xs sm:text-sm font-bold shadow-xl flex items-center gap-2"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-[#86EFAC] shrink-0" />
+            <span>{activeBuryBanner}</span>
+          </div>
+        )}
+
         {/* Viewer's Own Sent Taunt Bubble */}
         {activeTaunt && mySeat && activeTaunt.seatId === mySeat.seatId && (
           <div className="px-4 py-1.5 rounded-xl bg-[#F7F2E7] text-[#14100C] text-xs sm:text-sm font-bold shadow-xl border border-[#D4A34A]">
@@ -715,6 +969,7 @@ export function GameTable({
         {/* Dramatic Call Liar Verdict Banner Above Flipping 3D Cards */}
         {room.phase === "reveal" && room.challengeResult && (
           <div
+            dir={isRtl ? "rtl" : "ltr"}
             className={`max-w-md px-5 py-3 rounded-xl border shadow-2xl ${
               room.challengeResult.wasBluff
                 ? "bg-[#3B1010]/92 border-[#EF4444]/75 text-[#FEE2E2]"
@@ -723,19 +978,19 @@ export function GameTable({
           >
             <p className="font-display text-base sm:text-xl font-extrabold tracking-wide">
               {room.challengeResult.wasBluff
-                ? `LIAR CAUGHT! ${room.challengeResult.accusedName.toUpperCase()} BLUFFED`
-                : `CLEAN PLAY! ${room.challengeResult.accusedName.toUpperCase()} TOLD THE TRUTH`}
+                ? `${t.liarCaught} ${room.challengeResult.accusedName.toUpperCase()} ${t.bluffedSuffix}`
+                : `${t.truthReveal} ${room.challengeResult.accusedName.toUpperCase()} ${t.toldTruthSuffix}`}
             </p>
             <p className="mt-1 text-xs sm:text-sm opacity-95">
-              {room.challengeResult.loserName} picks up{" "}
+              {room.challengeResult.loserName} {t.picksUp}{" "}
               <span className="font-mono-tabular font-bold">
                 {room.challengeResult.pickedUpCount}{" "}
-                {room.challengeResult.pickedUpCount === 1 ? "card" : "cards"}
+                {room.challengeResult.pickedUpCount === 1 ? t.cardSingular : t.cardPlural}
               </span>{" "}
-              from the pile
+              {t.fromPile}
               {room.challengeResult.accusedFinishedRank
-                ? ` · ${room.challengeResult.accusedName} finishes ${formatOrdinalRank(room.challengeResult.accusedFinishedRank)}!`
-                : " · Continuing play..."}
+                ? ` · ${room.challengeResult.accusedName} ${t.finishes} ${formatRankLocalized(room.challengeResult.accusedFinishedRank, lang)}!`
+                : ` · ${t.continuingPlay}`}
             </p>
           </div>
         )}
@@ -747,19 +1002,20 @@ export function GameTable({
       {room.phase === "lobby" && (
         <div
           data-hud-interactive="true"
+          dir={isRtl ? "rtl" : "ltr"}
           className="absolute bottom-24 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,600px)] rounded-2xl bg-[#14100E]/92 border border-[#D4A34A]/30 p-4 shadow-2xl space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="font-display text-sm sm:text-base font-bold text-[#F7F2E7]">
-                Seat Players · Room{" "}
+                {t.seatPlayers} · {t.room}{" "}
                 <span className="font-mono-tabular text-[#F1C974] tracking-widest">
                   {room.roomCode}
                 </span>
               </p>
               <p className="text-xs text-[#A69A8A]">
-                {occupiedSeats.length}/4 seated · {occupiedSeats.filter((s) => s.ready).length}{" "}
-                ready
+                {occupiedSeats.length}/4 {t.seatedCount} ·{" "}
+                {occupiedSeats.filter((s) => s.ready).length} {t.readyCount}
               </p>
             </div>
             <button
@@ -768,7 +1024,7 @@ export function GameTable({
               className="px-3 py-1.5 rounded-lg bg-[#241D18] hover:bg-[#312821] border border-[#D4A34A]/30 text-xs font-semibold text-[#F1C974] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-[#86EFAC]" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Copied Code" : "Copy Code"}</span>
+              <span>{copied ? t.copiedCode : t.copyCode}</span>
             </button>
           </div>
 
@@ -787,10 +1043,12 @@ export function GameTable({
                   }`}
                 >
                   <div className="text-[11px] text-[#9C8F7F] flex items-center justify-between">
-                    <span>Seat {seatId + 1}</span>
+                    <span>
+                      {t.seatLabel} {seatId + 1}
+                    </span>
                     {s && (
                       <span className={s.ready ? "text-[#86EFAC]" : "text-[#F1C974]"}>
-                        {s.ready ? "Ready" : "Wait"}
+                        {s.ready ? t.ready : t.wait}
                       </span>
                     )}
                   </div>
@@ -798,7 +1056,7 @@ export function GameTable({
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-xs font-semibold text-[#F7F2E7] truncate">
                         {s.username}
-                        {isMine ? " (You)" : ""}
+                        {isMine ? ` ${t.youTag}` : ""}
                       </span>
                       {isHost && s.isBot && (
                         <button
@@ -818,7 +1076,7 @@ export function GameTable({
                         onClick={() => handleSwitchSeat(seatId)}
                         className="w-full py-1 px-2 rounded-lg bg-[#25201B] hover:bg-[#322B24] border border-white/15 text-[11px] font-medium text-[#E5DDD0] cursor-pointer whitespace-nowrap"
                       >
-                        Sit Here
+                        {t.sitHere}
                       </button>
                       {isHost && (
                         <button
@@ -827,7 +1085,7 @@ export function GameTable({
                           className="w-full py-1 px-2 rounded-lg bg-[#2B231C] hover:bg-[#3A2F25] border border-[#D4A34A]/35 text-[11px] font-semibold text-[#F1C974] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                         >
                           <Bot className="w-3 h-3 shrink-0" />
-                          <span>Add AI Bot</span>
+                          <span>{t.addAiBot}</span>
                         </button>
                       )}
                     </div>
@@ -851,7 +1109,7 @@ export function GameTable({
                 }`}
               >
                 <Check className="w-4 h-4" />
-                <span>{mySeat.ready ? "Ready" : "Mark Ready"}</span>
+                <span>{mySeat.ready ? t.ready : t.markReady}</span>
               </button>
             )}
 
@@ -863,10 +1121,10 @@ export function GameTable({
                 className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#D4A34A] hover:bg-[#E2B45E] disabled:opacity-40 text-[#14100C] font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Start Match</span>
+                <span>{t.startMatch}</span>
               </button>
             ) : (
-              <span className="text-xs text-[#A69A8A]">Waiting for host to start...</span>
+              <span className="text-xs text-[#A69A8A]">{t.waitingForHost}</span>
             )}
           </div>
         </div>
@@ -930,7 +1188,7 @@ export function GameTable({
             }`}
           >
             <MessageSquare className="w-4 h-4" />
-            <span className="text-[9px] font-bold tracking-wide leading-none mt-0.5">TAUNT</span>
+            <span className="text-[9px] font-bold tracking-wide leading-none mt-0.5">{t.taunt}</span>
           </button>
         </div>
       </div>
@@ -940,6 +1198,7 @@ export function GameTable({
       {/* ==================================================================== */}
       <div
         data-hud-interactive="true"
+        dir={isRtl ? "rtl" : "ltr"}
         className="absolute bottom-5 right-4 sm:right-6 z-20 flex flex-col items-end gap-2.5"
       >
         {/* Status hint right above controls */}
@@ -947,27 +1206,101 @@ export function GameTable({
           <div className="px-3 py-1 rounded-lg bg-[#120E0C]/85 border border-white/12 text-[11px] sm:text-xs font-medium text-[#E5DDD0]">
             {mySeat.finishRank ? (
               <span className="text-[#86EFAC] font-semibold">
-                Finished {formatOrdinalRank(mySeat.finishRank)} · Spectating
+                {t.finishedSpectating} ({formatRankLocalized(mySeat.finishRank, lang)})
               </span>
             ) : isMyTurn ? (
               mustCallLiar ? (
-                <span className="text-[#F87171] font-bold">
-                  Last hand on table — CALL LIAR!
-                </span>
+                <span className="text-[#F87171] font-bold">{t.mustCallLiarHint}</span>
               ) : (
                 <span>
-                  <strong className="text-[#F1C974]">Your Turn</strong> · Tap 1–3 cards in your
-                  3D hand ({selectedIds.length}/3)
+                  <strong className="text-[#F1C974]">{t.yourTurnHint}</strong> ({selectedIds.length}/3)
                 </span>
               )
             ) : (
               <span>
-                Waiting for{" "}
-                <strong className="text-[#F1C974]">
-                  {room.turnSeatId !== null ? room.seats[String(room.turnSeatId)]?.username : "..."}
-                </strong>
+                {room.turnSeatId !== null && room.seats[String(room.turnSeatId)]?.isBot ? (
+                  <>
+                    <strong className="text-[#F1C974]">
+                      {room.seats[String(room.turnSeatId)]?.username}
+                    </strong>{" "}
+                    {t.isThinking}
+                  </>
+                ) : (
+                  <>
+                    {t.waitingFor}{" "}
+                    <strong className="text-[#F1C974]">
+                      {room.turnSeatId !== null
+                        ? room.seats[String(room.turnSeatId)]?.username
+                        : "..."}
+                    </strong>
+                  </>
+                )}
               </span>
             )}
+          </div>
+        )}
+
+        {/* Post-Play Quick Mind-Game Taunt Buttons (~4s window after playing cards) */}
+        {room.phase === "playing" &&
+          postPlayTauntOpen &&
+          mySeat &&
+          room.lastPlay?.seatId === mySeat.seatId && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => handlePostPlayTaunt("notLying")}
+                className="px-3.5 py-2 rounded-full bg-[#1E293B]/95 hover:bg-[#334155] border border-[#93C5FD]/45 text-[#E0F2FE] font-bold text-xs shadow-lg transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+              >
+                &ldquo;{t.tauntNotLying}&rdquo;
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePostPlayTaunt("definitelyLying")}
+                className="px-3.5 py-2 rounded-full bg-[#451414]/95 hover:bg-[#5C1B1B] border border-[#FCA5A5]/45 text-[#FEE2E2] font-bold text-xs shadow-lg transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+              >
+                &ldquo;{t.tauntDefinitelyLying}&rdquo;
+              </button>
+            </div>
+          )}
+
+        {/* Bury 4-of-a-Kind Action Button(s) (when holding 4 matching A/K/Q on your turn) */}
+        {room.phase === "playing" && isMyTurn && buryableRanks.length > 0 && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {buryableRanks.map((rank) => (
+              <button
+                key={`bury-${rank}`}
+                type="button"
+                onClick={() => handleBuryFour(rank)}
+                disabled={actionBusy}
+                className="px-4 py-2.5 rounded-full bg-[#194A32] hover:bg-[#1F5C3E] disabled:opacity-40 text-[#DCFCE7] border border-[#4ADE80]/50 font-extrabold text-xs tracking-wide shadow-[0_6px_22px_rgba(22,163,74,0.35)] flex items-center gap-1.5 transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-[#86EFAC] shrink-0" />
+                <span>{formatBuryButtonLabel(rank, lang)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Free-Declaration Claim Buttons (when 1-3 cards selected on your turn) */}
+        {room.phase === "playing" && isMyTurn && !mustCallLiar && selectedIds.length >= 1 && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {(
+              [
+                { rank: "A", label: t.claimAce },
+                { rank: "K", label: t.claimKing },
+                { rank: "Q", label: t.claimQueen }
+              ] as const
+            ).map(({ rank, label }) => (
+              <button
+                key={rank}
+                type="button"
+                onClick={() => handlePlaySelected(rank)}
+                disabled={actionBusy}
+                className="px-4 py-2.5 rounded-full bg-[#D4A34A] hover:bg-[#E5B85C] disabled:opacity-40 text-[#14100C] font-extrabold text-xs tracking-wide shadow-[0_6px_22px_rgba(212,163,74,0.45)] transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+              >
+                {label} · {selectedIds.length} {getRankClaimLabel(rank, selectedIds.length, lang)}
+              </button>
+            ))}
           </div>
         )}
 
@@ -983,18 +1316,7 @@ export function GameTable({
                   className="px-5 sm:px-6 py-3.5 rounded-full bg-[#C81E1E] hover:bg-[#DC2626] disabled:opacity-40 text-white font-extrabold text-xs sm:text-sm tracking-wider flex items-center gap-2 shadow-[0_6px_26px_rgba(200,30,30,0.55)] border border-[#FCA5A5]/35 transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
                 >
                   <Flame className="w-4 h-4 shrink-0" />
-                  <span>CALL LIAR!</span>
-                </button>
-              )}
-
-              {!mustCallLiar && (
-                <button
-                  type="button"
-                  onClick={handlePlaySelected}
-                  disabled={actionBusy || selectedIds.length < 1 || selectedIds.length > 3}
-                  className="px-5 sm:px-6 py-3.5 rounded-full bg-[#D4A34A] hover:bg-[#E5B85C] disabled:opacity-35 text-[#14100C] font-extrabold text-xs sm:text-sm tracking-wide shadow-[0_6px_24px_rgba(212,163,74,0.45)] transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
-                >
-                  PLAY CARDS{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+                  <span>{t.callLiar}</span>
                 </button>
               )}
             </>
@@ -1020,7 +1342,7 @@ export function GameTable({
           >
             <Eye className="w-4 h-4" />
             <span className="text-[9px] font-bold tracking-wide leading-none mt-0.5">
-              {inspectCards ? "CARDS" : "LOOK"}
+              {inspectCards ? t.cardsBtn : t.look}
             </span>
           </button>
         </div>
@@ -1032,6 +1354,7 @@ export function GameTable({
       {room.phase === "finished" && (
         <div
           data-hud-interactive="true"
+          dir={isRtl ? "rtl" : "ltr"}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/82"
           role="dialog"
           aria-modal="true"
@@ -1043,13 +1366,13 @@ export function GameTable({
                 <Trophy className="w-7 h-7 text-[#F1C974]" />
               </div>
               <p className="text-xs font-medium tracking-widest text-[#D4A34A]">
-                Final Table Standings
+                {t.finalStandings}
               </p>
               <h2
                 id="victory-overlay-title"
                 className="font-display text-3xl font-bold text-[#F7F2E7]"
               >
-                {winnerSeat ? `${winnerSeat.username} Wins 1st Place!` : "Match Over"}
+                {winnerSeat ? `${winnerSeat.username} ${t.winsFirstPlace}` : t.matchOver}
               </h2>
             </div>
 
@@ -1077,7 +1400,7 @@ export function GameTable({
                             isChamp ? "text-[#F1C974]" : "text-[#9C8F7F]"
                           }`}
                         >
-                          {formatOrdinalRank(rank)}
+                          {formatRankLocalized(rank, lang)}
                         </span>
                         {isChamp ? (
                           <Crown className="w-4 h-4 text-[#F1C974] shrink-0" />
@@ -1087,14 +1410,14 @@ export function GameTable({
                         <span className="font-medium text-[#F7F2E7] truncate">
                           {seat.username}
                           {seat.uid === profile.uid && (
-                            <span className="text-[#D4A34A] font-normal ml-1.5">(You)</span>
+                            <span className="text-[#D4A34A] font-normal mx-1.5">{t.youTag}</span>
                           )}
                         </span>
                       </div>
 
                       <div className="font-mono-tabular text-xs sm:text-sm shrink-0">
                         {seat.isBot ? (
-                          <span className="text-[#8E8172]">AI Bot</span>
+                          <span className="text-[#8E8172]">{t.aiBotLabel}</span>
                         ) : isChamp ? (
                           <span className="text-[#86EFAC] font-semibold">+100 pts · +1 Win</span>
                         ) : (
@@ -1131,19 +1454,19 @@ export function GameTable({
                     className="px-6 py-3 rounded-xl bg-[#D4A34A] hover:bg-[#E2B45E] text-[#14100C] font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
-                    <span>Play Again</span>
+                    <span>{t.playAgain}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleBackToTableLobby}
                     className="px-5 py-3 rounded-xl bg-[#26201B] hover:bg-[#332A23] border border-white/15 text-[#F7F2E7] font-medium text-sm transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    Table Lobby
+                    {t.tableLobby}
                   </button>
                 </>
               ) : (
                 <p className="w-full text-center text-xs text-[#A69A8A]">
-                  Waiting for host to start a rematch, or return to the main lobby.
+                  {t.waitingForHost}
                 </p>
               )}
 
@@ -1152,7 +1475,7 @@ export function GameTable({
                 onClick={handleLeave}
                 className="px-5 py-3 rounded-xl border border-white/15 hover:border-white/30 text-[#CFC4B5] hover:text-white font-medium text-sm transition-colors whitespace-nowrap cursor-pointer"
               >
-                Main Lobby
+                {t.mainLobby}
               </button>
             </div>
           </div>

@@ -1,10 +1,11 @@
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Html, useGLTF } from "@react-three/drei";
+import { Billboard, Html, useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SkeletonUtils } from "three-stdlib";
-import type { SeatId, SeatPlayer } from "../../types/game";
-import { formatOrdinalRank } from "../../utils/deck";
+import type { SeatId, SeatPlayer, TargetRank } from "../../types/game";
+import type { GameLanguage } from "../../utils/graphicsSettings";
+import { formatRankLocalized, getTranslations } from "../../utils/i18n";
 import { getCardBackTexture } from "./textures";
 
 export type CharacterArchetype = "braidedWoman" | "pilotWoman" | "robedMan" | "maleAlt";
@@ -47,6 +48,8 @@ interface OpponentCharacterProps {
   lastPlayAt: number;
   isFlinching: boolean;
   tauntText: string | null;
+  activeClaim?: { count: number; rank: TargetRank } | null;
+  gameLanguage?: GameLanguage;
 }
 
 interface RigHandle {
@@ -281,6 +284,8 @@ function LoadedRpmCharacter({
   lastPlayAt: number;
   isFlinching: boolean;
   tauntText: string | null;
+  activeClaim?: { count: number; rank: TargetRank } | null;
+  gameLanguage?: GameLanguage;
 }) {
   const { scene } = useGLTF(MODEL_URLS[archetype]);
   const rig = useMemo(() => calibrateSeatedRig(scene), [scene]);
@@ -423,18 +428,25 @@ function LoadedRpmCharacter({
       );
     }
 
-    // 3. Clearly noticeable head glances on Neck / Head
+    // 3. Clearly noticeable head glances on Neck / Head (or thoughtful card-check tilt when bot is thinking)
+    const isBotThinking = isActiveTurn && seat.isBot && !isLobby && !seat.finishRank && !seat.eliminated;
     const glanceYaw = seat.eliminated
       ? 0
       : isCaughtLying
         ? Math.sin(t * 26) * 0.24
-        : Math.sin(t * 0.9 + seatIndex * 2) * 0.14;
+        : isBotThinking
+          ? -0.2 + Math.sin(t * 1.4 + seatIndex) * 0.1
+          : Math.sin(t * 0.9 + seatIndex * 2) * 0.14;
 
     const headPitch = seat.eliminated
       ? 0.42
       : isCaughtLying
         ? -0.34 * Math.max(flinchWave, 0.45)
-        : (isActiveTurn ? 0.14 : 0.05) + Math.sin(t * 1.1 + seatIndex) * 0.04;
+        : isBotThinking
+          ? 0.28 + Math.sin(t * 1.8 + seatIndex) * 0.05
+          : (isActiveTurn ? 0.14 : 0.05) + Math.sin(t * 1.1 + seatIndex) * 0.04;
+
+    const headTiltZ = isBotThinking ? Math.sin(t * 1.3 + seatIndex) * 0.08 : 0;
 
     if (bones.neck && rest.neck) {
       bones.neck.rotation.y = THREE.MathUtils.damp(
@@ -460,6 +472,12 @@ function LoadedRpmCharacter({
       bones.head.rotation.x = THREE.MathUtils.damp(
         bones.head.rotation.x,
         rest.head.x + headPitch * 0.65 + (tauntText ? Math.sin(t * 10) * 0.05 : 0),
+        5,
+        delta
+      );
+      bones.head.rotation.z = THREE.MathUtils.damp(
+        bones.head.rotation.z,
+        rest.head.z + headTiltZ,
         5,
         delta
       );
@@ -554,8 +572,11 @@ export function OpponentCharacter({
   secondsLeft,
   lastPlayAt,
   isFlinching,
-  tauntText
+  tauntText,
+  activeClaim,
+  gameLanguage = "en"
 }: OpponentCharacterProps) {
+  const t = getTranslations(gameLanguage);
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
       <AvatarErrorBoundary fallback={<FallbackSilhouette seat={seat} />}>
@@ -571,6 +592,31 @@ export function OpponentCharacter({
           />
         </Suspense>
       </AvatarErrorBoundary>
+
+      {/* Camera-Facing Square Claim Plaque Above Character's Head */}
+      {activeClaim && (
+        <Billboard
+          follow={true}
+          lockX={false}
+          lockY={false}
+          lockZ={false}
+          position={[0, 2.32, 0]}
+        >
+          <Html center distanceFactor={4.5} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+            <div
+              className="w-[90px] h-[90px] rounded-2xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_10px_28px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1.5 select-none"
+              aria-label={`Claimed ${activeClaim.count} ${activeClaim.rank}`}
+            >
+              <span className="font-mono-tabular text-4xl font-black leading-none text-[#111111]">
+                {activeClaim.count}
+              </span>
+              <span className="font-display text-4xl font-black leading-none text-[#DC2626]">
+                {activeClaim.rank}
+              </span>
+            </div>
+          </Html>
+        </Billboard>
+      )}
 
       {/* Floating 3D Nameplate, Turn Status & Taunt Speech Bubble */}
       <Html
@@ -588,6 +634,7 @@ export function OpponentCharacter({
           )}
 
           <div
+            dir={gameLanguage === "ar" ? "rtl" : "ltr"}
             className={`px-2.5 py-1 rounded-lg border text-center whitespace-nowrap shadow-lg ${
               seat.finishRank
                 ? "bg-[#193322]/92 border-[#4ADE80]/60 text-[#BBF7D0]"
@@ -600,11 +647,11 @@ export function OpponentCharacter({
               <span>{seat.username}</span>
               {seat.finishRank ? (
                 <span className="font-mono-tabular text-[11px] text-[#86EFAC]">
-                  {formatOrdinalRank(seat.finishRank)}
+                  {formatRankLocalized(seat.finishRank, gameLanguage)}
                 </span>
               ) : !isLobby ? (
                 <span className="font-mono-tabular text-[11px] text-[#F1C974]">
-                  {seat.cardCount} {seat.cardCount === 1 ? "card" : "cards"}
+                  {seat.cardCount} {seat.cardCount === 1 ? t.cardWord : t.cardsWord}
                 </span>
               ) : null}
             </div>
@@ -614,11 +661,16 @@ export function OpponentCharacter({
                   seat.ready ? "text-[#86EFAC]" : "text-[#A69A8A]"
                 }`}
               >
-                {seat.ready ? "Ready" : "Waiting..."}
+                {seat.ready ? t.ready : t.wait}
               </div>
             ) : isActiveTurn ? (
-              <div className="text-[10px] font-mono-tabular font-bold text-[#F1C974]">
-                Acting · {secondsLeft}s
+              <div className="text-[10px] font-mono-tabular font-bold text-[#F1C974] flex items-center justify-center gap-1">
+                <span>{seat.isBot ? t.thinking : t.acting}</span>
+                {seat.isBot ? (
+                  <span className="inline-flex tracking-widest animate-pulse">•••</span>
+                ) : (
+                  <span>· {secondsLeft}s</span>
+                )}
               </div>
             ) : null}
           </div>

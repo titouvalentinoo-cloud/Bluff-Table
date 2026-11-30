@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { SeatId } from "../../types/game";
+import type { GraphicsQuality } from "../../utils/graphicsSettings";
 import {
   getFloorWoodTexture,
   getSaloonWallTexture,
@@ -14,6 +15,7 @@ import {
 interface PubEnvironmentProps {
   isSoftwareGl: boolean;
   mySeatIndex: SeatId;
+  quality: GraphicsQuality;
 }
 
 function SaloonChair({
@@ -497,27 +499,30 @@ function VolumetricSaloonBeams() {
   );
 }
 
-export function PubEnvironment({ isSoftwareGl, mySeatIndex }: PubEnvironmentProps) {
+export function PubEnvironment({ isSoftwareGl, mySeatIndex, quality }: PubEnvironmentProps) {
   const { gl, scene } = useThree();
+  const shadowsEnabled = !isSoftwareGl && quality !== "low";
+  const shadowMapSize = quality === "high" ? 2048 : 1024;
 
   // Procedural RoomEnvironment reflection map for rich brass, gold, and bottle highlights
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.5;
+    scene.environmentIntensity = quality === "high" ? 0.56 : quality === "medium" ? 0.48 : 0.4;
     pmrem.dispose();
 
     return () => {
       scene.environment = null;
       envTarget.dispose();
     };
-  }, [gl, scene]);
+  }, [gl, scene, quality]);
 
-  const maxAniso = useMemo(
-    () => (isSoftwareGl ? 2 : Math.min(8, gl.capabilities.getMaxAnisotropy())),
-    [gl, isSoftwareGl]
-  );
+  const maxAniso = useMemo(() => {
+    if (isSoftwareGl || quality === "low") return 1;
+    const cap = gl.capabilities.getMaxAnisotropy();
+    return quality === "high" ? Math.min(8, cap) : Math.min(4, cap);
+  }, [gl, isSoftwareGl, quality]);
 
   const woodTex = useMemo(() => getWoodTableTexture(maxAniso), [maxAniso]);
   const saloonWallTex = useMemo(() => getSaloonWallTexture(maxAniso), [maxAniso]);
@@ -553,21 +558,22 @@ export function PubEnvironment({ isSoftwareGl, mySeatIndex }: PubEnvironmentProp
       <color attach="background" args={["#140D08"]} />
       <fogExp2 attach="fog" args={["#140D08", 0.088]} />
 
-      {/* Warm/Cool Balanced Cinematic Lighting Rig */}
-      <hemisphereLight args={["#7A5E42", "#22140B", 0.72]} />
+      {/* Warm/Cool Balanced Cinematic Lighting Rig (extra warm fill on Low mode) */}
+      <hemisphereLight args={["#7A5E42", "#22140B", quality === "low" ? 1.05 : 0.72]} />
+      {quality === "low" && <ambientLight color="#FFD399" intensity={0.45} />}
 
       {/* Main Overhead Hanging Brass Saloon Lamp Spotlight */}
       <spotLight
         position={[0, 2.6, 0.14]}
         angle={0.98}
         penumbra={0.68}
-        intensity={10.5}
+        intensity={quality === "low" ? 11.2 : 10.5}
         distance={11}
         decay={1.4}
         color="#FFC878"
-        castShadow={!isSoftwareGl}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        castShadow={shadowsEnabled}
+        shadow-mapSize-width={shadowMapSize}
+        shadow-mapSize-height={shadowMapSize}
         shadow-bias={-0.0004}
         shadow-normalBias={0.025}
       />
@@ -731,7 +737,7 @@ export function PubEnvironment({ isSoftwareGl, mySeatIndex }: PubEnvironmentProp
               />
             }
           >
-            <LoadedOldBarModel isSoftwareGl={isSoftwareGl} />
+            <LoadedOldBarModel shadowsEnabled={shadowsEnabled} />
           </Suspense>
         </EnvModelErrorBoundary>
       </group>
@@ -757,7 +763,7 @@ class EnvModelErrorBoundary extends Component<
 
 const OLD_BAR_MODEL_URL = "/models/background_old_bar.glb";
 
-function LoadedOldBarModel({ isSoftwareGl }: { isSoftwareGl: boolean }) {
+function LoadedOldBarModel({ shadowsEnabled }: { shadowsEnabled: boolean }) {
   const { scene } = useGLTF(OLD_BAR_MODEL_URL);
 
   const prepared = useMemo(() => {
@@ -790,8 +796,8 @@ function LoadedOldBarModel({ isSoftwareGl }: { isSoftwareGl: boolean }) {
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh) {
         mesh.visible = true;
-        mesh.castShadow = !isSoftwareGl;
-        mesh.receiveShadow = true;
+        mesh.castShadow = shadowsEnabled;
+        mesh.receiveShadow = shadowsEnabled;
 
         if (Array.isArray(mesh.material)) {
           mesh.material.forEach((mat) => {

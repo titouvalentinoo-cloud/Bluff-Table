@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Canvas } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Card, RoomState, SeatId, SeatPlayer } from "../../types/game";
 import { getOccupiedSeats } from "../../utils/deck";
+import type { GraphicsSettings, TargetFps } from "../../utils/graphicsSettings";
 import { CenterTablePile } from "./CenterTablePile";
 import { FirstPersonHands } from "./FirstPersonHands";
 import { getArchetypeForSeat, OpponentCharacter } from "./OpponentCharacter";
@@ -23,6 +24,42 @@ interface BluffTableSceneProps {
   playAnimTrigger: number;
   slamAnimTrigger: number;
   activeTaunt: { seatId: SeatId; text: string } | null;
+  graphicsSettings: GraphicsSettings;
+}
+
+/**
+ * Throttles the Three.js frameloop="demand" render loop strictly to the user's
+ * selected target frame rate (30, 60, or 90 FPS) via a rAF delta accumulator.
+ */
+function FrameRateLimiter({ fps }: { fps: TargetFps }) {
+  const invalidate = useThree((state) => state.invalidate);
+
+  useEffect(() => {
+    const intervalMs = 1000 / fps;
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accumulator = 0;
+
+    // Kick initial frame immediately
+    invalidate();
+
+    const tick = (now: number) => {
+      const dt = Math.min(100, now - lastTime);
+      lastTime = now;
+      accumulator += dt;
+
+      if (accumulator >= intervalMs) {
+        accumulator %= intervalMs;
+        invalidate();
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [fps, invalidate]);
+
+  return null;
 }
 
 function detectSoftwareGl(): boolean {
@@ -76,7 +113,8 @@ export function BluffTableScene({
   inspectCards,
   playAnimTrigger,
   slamAnimTrigger,
-  activeTaunt
+  activeTaunt,
+  graphicsSettings
 }: BluffTableSceneProps) {
   const isSoftwareGl = useMemo(() => detectSoftwareGl(), []);
   const [contextLost, setContextLost] = useState(false);
@@ -106,17 +144,35 @@ export function BluffTableScene({
   const mySeatIndex: SeatId = mySeat ? mySeat.seatId : 0;
   const opponents = getOccupiedSeats(room.seats).filter((s) => s.seatId !== mySeatIndex);
 
+  const { quality, fps } = graphicsSettings;
+  const dpr: [number, number] | number = isSoftwareGl
+    ? 1
+    : quality === "low"
+      ? [0.85, 1]
+      : quality === "medium"
+        ? [1, 1.35]
+        : [1, 2];
+  const shadowsProp: boolean | "percentage" | "soft" =
+    isSoftwareGl || quality === "low"
+      ? false
+      : quality === "medium"
+        ? "percentage"
+        : "soft";
+  const antialias = !isSoftwareGl && quality !== "low";
+
   return (
     <div className="absolute inset-0 w-full h-full">
       <Canvas
-        shadows={!isSoftwareGl}
-        dpr={isSoftwareGl ? 1 : [1, 2]}
+        key={quality}
+        frameloop="demand"
+        shadows={shadowsProp}
+        dpr={dpr}
         camera={{ fov: 58, near: 0.08, far: 30, position: [0, 1.26, 1.56] }}
         gl={{
-          antialias: !isSoftwareGl,
+          antialias,
           powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08
+          toneMappingExposure: quality === "low" ? 1.15 : 1.08
         }}
         onCreated={({ gl }) => {
           gl.outputColorSpace = THREE.SRGBColorSpace;
@@ -130,8 +186,14 @@ export function BluffTableScene({
           });
         }}
       >
+        <FrameRateLimiter fps={fps} />
+
         {/* Bar Environment rotated per viewer's chair index */}
-        <PubEnvironment isSoftwareGl={isSoftwareGl} mySeatIndex={mySeatIndex} />
+        <PubEnvironment
+          isSoftwareGl={isSoftwareGl}
+          mySeatIndex={mySeatIndex}
+          quality={quality}
+        />
 
         {/* Three Opponents positioned by relativeSeat = (seatId - mySeatIndex + 4) % 4 */}
         {opponents.map((seat) => {
@@ -148,6 +210,15 @@ export function BluffTableScene({
             room.challengeResult.loserSeatId === seat.seatId;
           const seatTaunt =
             activeTaunt && activeTaunt.seatId === seat.seatId ? activeTaunt.text : null;
+          const activeClaim =
+            room.phase === "playing" &&
+            room.lastPlay &&
+            room.lastPlay.seatId === seat.seatId
+              ? {
+                  count: room.lastPlay.claimedCount ?? room.lastPlay.count,
+                  rank: room.lastPlay.claimedRank
+                }
+              : null;
 
           return (
             <OpponentCharacter
@@ -162,6 +233,8 @@ export function BluffTableScene({
               lastPlayAt={lastPlayAt}
               isFlinching={isFlinching}
               tauntText={seatTaunt}
+              activeClaim={activeClaim}
+              gameLanguage={graphicsSettings.gameLanguage}
             />
           );
         })}

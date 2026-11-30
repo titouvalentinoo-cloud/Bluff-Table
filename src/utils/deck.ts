@@ -1,4 +1,23 @@
-import type { Card, CardSuit, LastPlay, SeatId, SeatPlayer, TargetRank } from "../types/game";
+import type {
+  Card,
+  CardSuit,
+  CharacterGender,
+  LastPlay,
+  SeatId,
+  SeatPlayer,
+  TargetRank
+} from "../types/game";
+
+export const SEAT_AVATAR_URLS: Record<SeatId, string> = {
+  0: "/models/male_character_avatar%203.glb",
+  1: "/models/female_character_avatar%201.glb",
+  2: "/models/female_character_avatar%202.glb",
+  3: "/models/male_character_avatar%202.glb"
+};
+
+export function getGenderFromAvatar(avatarUrl: string): CharacterGender {
+  return avatarUrl.toLowerCase().includes("female") ? "female" : "male";
+}
 
 const TARGET_RANKS: TargetRank[] = ["K", "Q", "A"];
 const SUITS: CardSuit[] = ["spades", "hearts", "diamonds", "clubs"];
@@ -83,6 +102,20 @@ export function isCardValidForTarget(card: Card, targetRank: TargetRank): boolea
   return card.rank === targetRank || card.rank === "JOKER";
 }
 
+/**
+ * Returns any target ranks ('A', 'K', 'Q') for which the hand contains
+ * at least 4 matching cards (Jokers do not count toward 4-of-a-kind sets).
+ */
+export function findFourOfAKindRanks(hand: Card[]): TargetRank[] {
+  const counts: Record<TargetRank, number> = { A: 0, K: 0, Q: 0 };
+  for (const card of hand) {
+    if (card.rank === "A" || card.rank === "K" || card.rank === "Q") {
+      counts[card.rank] += 1;
+    }
+  }
+  return (["A", "K", "Q"] as TargetRank[]).filter((r) => counts[r] >= 4);
+}
+
 export function generateRoomCode(): string {
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   let code = "";
@@ -157,20 +190,19 @@ export function countOtherPlayersWithCards(
 
 export type BotDecision =
   | { type: "liar" }
-  | { type: "play"; cardIds: string[] };
+  | { type: "play"; cardIds: string[]; claimedRank: TargetRank };
 
 /**
- * Cheat / Menteur Bot AI Decision Engine:
- * - Always calls LIAR if the previous player just played their final card(s) (0 cards left)
- *   or if no other active players have cards left.
- * - Accounts for center pile size: cautious about false LIAR calls when pile >= 6 cards,
- *   and plays cautiously (1 card) when forced to bluff into a large pile.
- * - Prefers playing matching target/wild cards if held, otherwise bluffs.
+ * Cheat / Menteur Free-Declaration Bot AI:
+ * - Evaluates lastPlay.claimedRank and claimedCount against cards held in its own hand
+ *   (6 of each rank + 2 Wild Jokers exist in the 20-card deck).
+ * - Always calls LIAR if an opponent just emptied their hand (0 cards left).
+ * - On its own turn, either plays 1-3 matching cards (plus Jokers) truthfully declaring
+ *   that rank, or bluffs 1-3 cards with a random rank ('A', 'K', 'Q').
  */
 export function decideBotAction(
   hand: Card[],
   lastPlay: LastPlay | null,
-  targetRank: TargetRank,
   otherPlayersWithCards: number,
   tablePileCount = 0,
   lastPlayPlayerCardCount = 1
@@ -182,27 +214,57 @@ export function decideBotAction(
     return { type: "liar" };
   }
 
-  const liarChance = tablePileCount >= 6 ? 0.15 : 0.35;
-  if (lastPlay && lastPlay.count >= 2 && Math.random() < liarChance) {
-    return { type: "liar" };
+  if (lastPlay) {
+    const claimedRank = lastPlay.claimedRank;
+    const claimedCount = lastPlay.claimedCount ?? lastPlay.count;
+    const myHeldOfClaimed = hand.filter((c) => c.rank === claimedRank).length;
+
+    // 6 copies of each rank in the 20-card deck (plus 2 Wild Jokers)
+    if (myHeldOfClaimed + claimedCount > 7) {
+      if (Math.random() < 0.9) return { type: "liar" };
+    } else if (myHeldOfClaimed + claimedCount > 6 || (myHeldOfClaimed >= 4 && claimedCount >= 2)) {
+      if (Math.random() < 0.7) return { type: "liar" };
+    } else {
+      const baseChance = tablePileCount >= 6 ? 0.14 : 0.28;
+      if (claimedCount >= 2 && Math.random() < baseChance) {
+        return { type: "liar" };
+      }
+    }
   }
 
-  const matching = hand.filter((c) => isCardValidForTarget(c, targetRank));
-  const nonMatching = hand.filter((c) => !isCardValidForTarget(c, targetRank));
+  // Group hand by rank to see strongest truthful play
+  const jokers = hand.filter((c) => c.rank === "JOKER");
+  const rankGroups = TARGET_RANKS.map((rank) => ({
+    rank,
+    cards: hand.filter((c) => c.rank === rank)
+  })).filter((g) => g.cards.length > 0);
 
-  if (matching.length > 0) {
-    const playCount = matching.length >= 2 && Math.random() < 0.55 ? 2 : 1;
+  rankGroups.sort((a, b) => b.cards.length - a.cards.length);
+
+  // Truthfully play 1-3 matching cards (+ Jokers) ~70% of the time if available
+  if (rankGroups.length > 0 && Math.random() < 0.7) {
+    const best = rankGroups[0];
+    const pool = [...best.cards, ...jokers];
+    const maxCount = Math.min(3, pool.length);
+    const playCount = maxCount >= 2 && Math.random() < 0.55 ? Math.min(2, maxCount) : 1;
     return {
       type: "play",
-      cardIds: matching.slice(0, playCount).map((c) => c.id)
+      cardIds: pool.slice(0, playCount).map((c) => c.id),
+      claimedRank: best.rank
     };
   }
 
-  const pool = nonMatching.length > 0 ? nonMatching : hand;
-  // When the center pile is huge, bluff conservatively (1 card)
-  const playCount = tablePileCount >= 6 ? 1 : pool.length >= 2 && Math.random() < 0.35 ? 2 : 1;
+  // Bluff: play 1-3 cards and declare a random rank ('A', 'K', or 'Q')
+  const bluffRank = pickRandomTargetRank();
+  const nonMatching = hand.filter((c) => c.rank !== bluffRank && c.rank !== "JOKER");
+  const bluffPool = nonMatching.length > 0 ? nonMatching : hand;
+  const maxBluff = Math.min(3, bluffPool.length);
+  const bluffCount =
+    tablePileCount >= 6 ? 1 : maxBluff >= 2 && Math.random() < 0.35 ? 2 : 1;
+
   return {
     type: "play",
-    cardIds: pool.slice(0, Math.min(playCount, pool.length)).map((c) => c.id)
+    cardIds: bluffPool.slice(0, Math.min(bluffCount, bluffPool.length)).map((c) => c.id),
+    claimedRank: bluffRank
   };
 }

@@ -1,3 +1,22 @@
+import type { CharacterGender, VoiceVariant } from "../types/game";
+
+export type VoiceClipKey =
+  | "you-lie"
+  | "bury"
+  | "truth-1"
+  | "truth-2"
+  | "bluff-1"
+  | "bluff-2";
+
+const VOICE_CLIP_FALLBACKS: Record<VoiceClipKey, { en: string; ar: string }> = {
+  "you-lie": { en: "You lie!", ar: "تكدب!" },
+  bury: { en: "Buried four of a kind!", ar: "تم دفن أربعة أوراق!" },
+  "truth-1": { en: "I'm not lying!", ar: "أنا لا أكذب!" },
+  "truth-2": { en: "I'm not lying!", ar: "أنا لا أكذب!" },
+  "bluff-1": { en: "I'm definitely lying!", ar: "أنا أكذب بالتأكيد!" },
+  "bluff-2": { en: "I'm definitely lying!", ar: "أنا أكذب بالتأكيد!" }
+};
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -145,6 +164,133 @@ class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.15);
+  }
+
+  private speakWithSynthesis(
+    speechText: string,
+    voiceLanguage: "en" | "ar",
+    pitch = 1.0,
+    rate = 1.05
+  ): void {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(speechText);
+      utter.lang = voiceLanguage === "ar" ? "ar-SA" : "en-US";
+      utter.pitch = pitch;
+      utter.rate = rate;
+      utter.volume = 1.0;
+
+      const voices = window.speechSynthesis.getVoices();
+      const preferred =
+        voiceLanguage === "ar"
+          ? voices.find((v) => v.lang.toLowerCase().startsWith("ar"))
+          : voices.find(
+              (v) =>
+                v.lang.toLowerCase().startsWith("en-us") ||
+                v.lang.toLowerCase().startsWith("en-gb") ||
+                v.lang.toLowerCase().startsWith("en")
+            );
+      if (preferred) {
+        utter.voice = preferred;
+      }
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis errors on restricted webviews
+    }
+  }
+
+  public playVoiceClip(
+    clipKey: VoiceClipKey,
+    voiceLanguage: "en" | "ar" | "off",
+    fallbackText?: string
+  ): void {
+    if (this.muted || voiceLanguage === "off" || typeof window === "undefined") return;
+
+    const audioSrc = `./sounds/${voiceLanguage}/${clipKey}.mp3`;
+    const speechText = fallbackText ?? VOICE_CLIP_FALLBACKS[clipKey][voiceLanguage];
+    const speakFallback = () =>
+      this.speakWithSynthesis(
+        speechText,
+        voiceLanguage,
+        clipKey === "you-lie" ? 0.85 : 1.0,
+        clipKey === "you-lie" ? 1.12 : 1.05
+      );
+
+    try {
+      const audio = new Audio(audioSrc);
+      audio.volume = 0.95;
+      audio.onerror = () => speakFallback();
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => speakFallback());
+      }
+    } catch {
+      speakFallback();
+    }
+  }
+
+  public playLiarVoice(
+    voiceLanguage: "en" | "ar" | "off",
+    options?: {
+      gender?: CharacterGender;
+      avatarUrl?: string;
+      variant?: VoiceVariant;
+    }
+  ): void {
+    if (this.muted || voiceLanguage === "off" || typeof window === "undefined") return;
+
+    const gender: CharacterGender =
+      options?.gender ??
+      (options?.avatarUrl?.toLowerCase().includes("female") ? "female" : "male");
+    const variant: VoiceVariant = options?.variant ?? (Math.random() < 0.5 ? "A" : "B");
+    const otherVariant: VoiceVariant = variant === "A" ? "B" : "A";
+    const otherGender: CharacterGender = gender === "female" ? "male" : "female";
+    const otherLang: "en" | "ar" = voiceLanguage === "ar" ? "en" : "ar";
+
+    const candidates = [
+      `./sounds/${voiceLanguage}/liar_${gender}_${variant}_${voiceLanguage}.mp3`,
+      `./sounds/${voiceLanguage}/liar_${gender}_${otherVariant}_${voiceLanguage}.mp3`,
+      `./sounds/${voiceLanguage}/liar_${otherGender}_${variant}_${voiceLanguage}.mp3`,
+      `./sounds/${voiceLanguage}/liar_${otherGender}_${otherVariant}_${voiceLanguage}.mp3`,
+      `./sounds/${otherLang}/liar_${gender}_${variant}_${otherLang}.mp3`,
+      `./sounds/${otherLang}/liar_${gender}_${otherVariant}_${otherLang}.mp3`,
+      `./sounds/${otherLang}/liar_${otherGender}_${variant}_${otherLang}.mp3`
+    ];
+
+    const tryCandidate = (index: number) => {
+      if (index >= candidates.length) {
+        this.playCallLiar();
+        this.speakWithSynthesis(
+          voiceLanguage === "ar" ? "تكدب!" : "You lie!",
+          voiceLanguage,
+          0.85,
+          1.12
+        );
+        return;
+      }
+
+      let advanced = false;
+      const advance = () => {
+        if (advanced) return;
+        advanced = true;
+        tryCandidate(index + 1);
+      };
+
+      try {
+        const audio = new Audio(candidates[index]);
+        audio.volume = 0.95;
+        audio.onerror = advance;
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(advance);
+        }
+      } catch {
+        advance();
+      }
+    };
+
+    tryCandidate(0);
   }
 }
 

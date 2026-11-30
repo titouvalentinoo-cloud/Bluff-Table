@@ -6,13 +6,15 @@ import {
   loginOrRegisterUsername,
   signInAsQuickGuest
 } from "../services/gameService";
+import type { GameLanguage } from "../utils/graphicsSettings";
+import { getTranslations } from "../utils/i18n";
 
 const TAVERN_BG_SRC = "/src/assets/images/tavern_backdrop_1795980711021.jpg";
 
 type AuthMethod = "username" | "email";
 type AuthMode = "login" | "register";
 
-export function AuthScreen() {
+export function AuthScreen({ gameLanguage = "en" }: { gameLanguage?: GameLanguage }) {
   const [method, setMethod] = useState<AuthMethod>("username");
   const [mode, setMode] = useState<AuthMode>("login");
   const [username, setUsername] = useState("");
@@ -22,6 +24,8 @@ export function AuthScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = getTranslations(gameLanguage);
+  const isRtl = gameLanguage === "ar";
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -53,7 +57,10 @@ export function AuthScreen() {
   }
 
   return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-[#0D0B0A] text-[#F5EFE6] flex flex-col">
+    <div
+      dir={isRtl ? "rtl" : "ltr"}
+      className="relative min-h-screen w-full overflow-hidden bg-[#0D0B0A] text-[#F5EFE6] flex flex-col"
+    >
       {/* Atmospheric Tavern Backdrop */}
       <div className="fixed inset-0 pointer-events-none z-0">
         <img
@@ -77,18 +84,16 @@ export function AuthScreen() {
           <div className="lg:col-span-7 flex flex-col justify-center space-y-8">
             <div className="space-y-4">
               <p className="text-sm font-medium tracking-widest text-[#D4A34A]">
-                4-Player Online Tavern Card Game
+                {t.authTagline}
               </p>
               <h1
                 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#F7F2E7] leading-[1.08]"
                 style={{ textWrap: "balance" }}
               >
-                Bluff Table
+                {t.brand}
               </h1>
               <p className="text-base sm:text-lg text-[#C7BCAE] max-w-xl leading-relaxed">
-                Twenty cards in the deck, four seats around the felt, and three strikes between
-                survival and elimination. Play honest or sell the lie—just do not get caught when
-                the cards flip.
+                {t.authDesc}
               </p>
             </div>
 
@@ -119,7 +124,7 @@ export function AuthScreen() {
             <div className="w-full bg-[#171311]/95 border border-[#D4A34A]/20 rounded-2xl p-6 sm:p-8 shadow-2xl">
               <div className="flex items-center justify-between gap-4 mb-6">
                 <h2 className="font-display text-2xl font-bold text-[#F7F2E7]">
-                  {mode === "login" ? "Take Your Seat" : "Create Account"}
+                  {mode === "login" ? t.takeSeat : t.createAccount}
                 </h2>
                 <button
                   type="button"
@@ -129,7 +134,7 @@ export function AuthScreen() {
                   }}
                   className="text-sm font-medium text-[#D4A34A] hover:text-[#E8BD6B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {mode === "login" ? "Need an account?" : "Have an account?"}
+                  {mode === "login" ? t.needAccount : t.haveAccount}
                 </button>
               </div>
 
@@ -148,7 +153,7 @@ export function AuthScreen() {
                   }`}
                 >
                   <User className="w-4 h-4 shrink-0" />
-                  <span>Username</span>
+                  <span>{t.usernameTab}</span>
                 </button>
                 <button
                   type="button"
@@ -163,7 +168,7 @@ export function AuthScreen() {
                   }`}
                 >
                   <Mail className="w-4 h-4 shrink-0" />
-                  <span>Email</span>
+                  <span>{t.emailTab}</span>
                 </button>
               </div>
 
@@ -278,10 +283,10 @@ export function AuthScreen() {
                 >
                   <span>
                     {submitting
-                      ? "Please wait..."
+                      ? t.pleaseWait
                       : mode === "login"
-                        ? "Sign In"
-                        : "Register & Enter Lobby"}
+                        ? t.signIn
+                        : t.registerEnter}
                   </span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
@@ -290,7 +295,7 @@ export function AuthScreen() {
               {/* Divider */}
               <div className="relative my-6 flex items-center">
                 <div className="flex-1 border-t border-white/10" />
-                <span className="px-3 text-xs text-[#8E8172]">or jump straight in</span>
+                <span className="px-3 text-xs text-[#8E8172]">{t.orJumpIn}</span>
                 <div className="flex-1 border-t border-white/10" />
               </div>
 
@@ -302,11 +307,9 @@ export function AuthScreen() {
                 className="w-full py-3 px-5 rounded-xl bg-[#251E19] hover:bg-[#312821] border border-[#D4A34A]/35 text-[#F5EFE6] font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Zap className="w-4 h-4 text-[#D4A34A] shrink-0" />
-                <span>{guestLoading ? "Creating Guest Seat..." : "Quick Test Guest"}</span>
+                <span>{guestLoading ? t.creatingGuest : t.quickGuest}</span>
               </button>
-              <p className="text-xs text-[#8E8172] text-center mt-2.5">
-                Generates a random guest name per tab for instant 4-player testing.
-              </p>
+              <p className="text-xs text-[#8E8172] text-center mt-2.5">{t.guestHint}</p>
 
               {!isFirebaseConfigured && (
                 <p className="mt-5 pt-4 border-t border-white/10 text-xs text-[#A89A88] leading-relaxed">

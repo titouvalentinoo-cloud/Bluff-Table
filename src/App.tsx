@@ -4,8 +4,10 @@ import { GameTable } from "./components/GameTable";
 import { LeaderboardModal } from "./components/LeaderboardModal";
 import { LobbyScreen } from "./components/LobbyScreen";
 import { RulesModal } from "./components/RulesModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { subscribeToAuth } from "./services/gameService";
 import type { UserProfile } from "./types/game";
+import { useGraphicsSettings } from "./utils/graphicsSettings";
 import { soundEngine } from "./utils/sound";
 
 export default function App() {
@@ -14,7 +16,15 @@ export default function App() {
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [muted, setMuted] = useState(false);
+  const {
+    settings: graphicsSettings,
+    setQuality,
+    setFps,
+    setGameLanguage,
+    setVoiceLanguage
+  } = useGraphicsSettings();
 
   useEffect(() => {
     const unsub = subscribeToAuth((nextProfile) => {
@@ -45,7 +55,7 @@ export default function App() {
   }
 
   if (!profile) {
-    return <AuthScreen />;
+    return <AuthScreen gameLanguage={graphicsSettings.gameLanguage} />;
   }
 
   return (
@@ -55,17 +65,21 @@ export default function App() {
           roomCode={activeRoomCode}
           profile={profile}
           muted={muted}
+          graphicsSettings={graphicsSettings}
           onToggleMute={handleToggleMute}
           onOpenRules={() => setRulesOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           onExitRoom={() => setActiveRoomCode(null)}
         />
       ) : (
         <LobbyScreen
           profile={profile}
           muted={muted}
+          gameLanguage={graphicsSettings.gameLanguage}
           onToggleMute={handleToggleMute}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onOpenRules={() => setRulesOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           onEnterRoom={(code) => setActiveRoomCode(code)}
         />
       )}
@@ -73,10 +87,25 @@ export default function App() {
       <LeaderboardModal
         open={leaderboardOpen}
         currentUid={profile.uid}
+        gameLanguage={graphicsSettings.gameLanguage}
         onClose={() => setLeaderboardOpen(false)}
       />
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RulesModal
+        open={rulesOpen}
+        gameLanguage={graphicsSettings.gameLanguage}
+        onClose={() => setRulesOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={graphicsSettings}
+        onChangeQuality={setQuality}
+        onChangeFps={setFps}
+        onChangeGameLanguage={setGameLanguage}
+        onChangeVoiceLanguage={setVoiceLanguage}
+        onClose={() => setSettingsOpen(false)}
+      />
     </>
   );
 }

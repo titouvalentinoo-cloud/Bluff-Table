@@ -2,14 +2,22 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Trophy, X } from "lucide-react";
 import { fetchLeaderboard } from "../services/gameService";
 import type { LeaderboardEntry } from "../types/game";
+import type { GameLanguage } from "../utils/graphicsSettings";
+import { getTranslations } from "../utils/i18n";
 
 interface LeaderboardModalProps {
   open: boolean;
   currentUid: string;
+  gameLanguage: GameLanguage;
   onClose: () => void;
 }
 
-export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModalProps) {
+export function LeaderboardModal({
+  open,
+  currentUid,
+  gameLanguage,
+  onClose
+}: LeaderboardModalProps) {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,8 +48,12 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
 
   if (!open) return null;
 
+  const t = getTranslations(gameLanguage);
+  const isRtl = gameLanguage === "ar";
+
   return (
     <div
+      dir={isRtl ? "rtl" : "ltr"}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
@@ -56,7 +68,7 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
           <div className="flex items-center gap-3">
             <Trophy className="w-5 h-5 text-[#D4A34A] shrink-0" />
             <h2 id="leaderboard-title" className="font-display text-xl font-bold text-[#F7F2E7]">
-              Top 20 Leaderboard
+              {t.top20Title}
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -83,9 +95,7 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
         {/* Body */}
         <div className="overflow-y-auto flex-1 px-6 py-4">
           {loading && entries.length === 0 ? (
-            <div className="py-12 text-center text-sm text-[#9C8F7F]">
-              Loading tavern standings...
-            </div>
+            <div className="py-12 text-center text-sm text-[#9C8F7F]">{t.loadingStandings}</div>
           ) : error ? (
             <div className="py-10 text-center space-y-3">
               <p className="text-sm text-[#FCA5A5]">{error}</p>
@@ -94,21 +104,19 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
                 onClick={loadBoard}
                 className="px-4 py-2 text-sm font-medium rounded-lg bg-[#26201B] text-[#F7F2E7] hover:bg-[#332A23] transition-colors cursor-pointer"
               >
-                Try Again
+                {t.tryAgain}
               </button>
             </div>
           ) : entries.length === 0 ? (
-            <div className="py-12 text-center text-sm text-[#9C8F7F]">
-              No ranked players yet. Finish a match to claim the top spot.
-            </div>
+            <div className="py-12 text-center text-sm text-[#9C8F7F]">{t.noRankedPlayers}</div>
           ) : (
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="border-b border-white/10 text-xs font-medium text-[#9C8F7F]">
-                  <th className="py-3 pr-3 w-14">Rank</th>
-                  <th className="py-3 px-3">Player</th>
-                  <th className="py-3 px-3 text-right">Record</th>
-                  <th className="py-3 pl-3 text-right">Points</th>
+                  <th className="py-3 pe-3 w-14 text-start">{t.colRank}</th>
+                  <th className="py-3 px-3 text-start">{t.colPlayer}</th>
+                  <th className="py-3 px-3 text-end">{t.colRecord}</th>
+                  <th className="py-3 ps-3 text-end">{t.colPoints}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 text-sm">
@@ -120,7 +128,7 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
                       key={entry.uid}
                       className={isMe ? "bg-[#D4A34A]/10" : "hover:bg-white/[0.02]"}
                     >
-                      <td className="py-3 pr-3 font-mono-tabular font-semibold">
+                      <td className="py-3 pe-3 font-mono-tabular font-semibold">
                         <span
                           className={
                             rank === 1
@@ -138,13 +146,15 @@ export function LeaderboardModal({ open, currentUid, onClose }: LeaderboardModal
                       <td className="py-3 px-3 font-medium text-[#F7F2E7]">
                         <span>{entry.username}</span>
                         {isMe && (
-                          <span className="ml-2 text-xs font-normal text-[#D4A34A]">(You)</span>
+                          <span className="ms-2 text-xs font-normal text-[#D4A34A]">
+                            {t.youTag}
+                          </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono-tabular text-[#B5A998]">
+                      <td className="py-3 px-3 text-end font-mono-tabular text-[#B5A998]">
                         {entry.wins}W / {entry.losses}L
                       </td>
-                      <td className="py-3 pl-3 text-right font-mono-tabular font-semibold text-[#F1C974]">
+                      <td className="py-3 ps-3 text-end font-mono-tabular font-semibold text-[#F1C974]">
                         {entry.points.toLocaleString()}
                       </td>
                     </tr>

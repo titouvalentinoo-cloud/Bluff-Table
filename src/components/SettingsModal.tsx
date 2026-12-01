@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { Gauge, Globe, Sliders, Volume2, X } from "lucide-react";
+import { Gauge, Globe, Palette, Sliders, Volume2, X } from "lucide-react";
 import type {
+  BarStyle,
   GameLanguage,
   GraphicsQuality,
   GraphicsSettings,
@@ -16,6 +17,7 @@ interface SettingsModalProps {
   onChangeFps: (fps: TargetFps) => void;
   onChangeGameLanguage: (lang: GameLanguage) => void;
   onChangeVoiceLanguage: (lang: VoiceLanguage) => void;
+  onChangeBarStyle: (barStyle: BarStyle) => void;
   onClose: () => void;
 }
 
@@ -32,6 +34,7 @@ export function SettingsModal({
   onChangeFps,
   onChangeGameLanguage,
   onChangeVoiceLanguage,
+  onChangeBarStyle,
   onClose
 }: SettingsModalProps) {
   useEffect(() => {
@@ -162,6 +165,40 @@ export function SettingsModal({
                 );
               })}
             </div>
+          </div>
+
+          {/* Bar Style / Room Theme Segmented Controls */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[#D4A34A]" />
+              <label className="text-sm font-semibold text-[#F7F2E7]">{t.barStyleLabel}</label>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#0E0B0A] border border-white/10">
+              {(
+                [
+                  { value: "modern", label: t.barStyleModern },
+                  { value: "classic", label: t.barStyleClassic }
+                ] as const
+              ).map((opt) => {
+                const active = settings.barStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChangeBarStyle(opt.value)}
+                    aria-pressed={active}
+                    className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                      active
+                        ? "bg-[#D4A34A] text-[#14100C] shadow-md"
+                        : "text-[#B5A998] hover:text-[#F7F2E7] hover:bg-white/5"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-[#9C8F7F]">{t.barStyleDesc}</p>
           </div>
 
           {/* Graphics Quality Segmented Controls */}

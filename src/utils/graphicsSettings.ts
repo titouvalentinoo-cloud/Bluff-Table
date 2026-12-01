@@ -4,12 +4,14 @@ export type GraphicsQuality = "low" | "medium" | "high";
 export type TargetFps = 30 | 60 | 90;
 export type GameLanguage = "en" | "ar";
 export type VoiceLanguage = "en" | "ar" | "off";
+export type BarStyle = "modern" | "classic";
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
   fps: TargetFps;
   gameLanguage: GameLanguage;
   voiceLanguage: VoiceLanguage;
+  barStyle: BarStyle;
 }
 
 const STORAGE_KEY = "bluff_table_graphics_v1";
@@ -18,7 +20,8 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   quality: "medium",
   fps: 60,
   gameLanguage: "en",
-  voiceLanguage: "en"
+  voiceLanguage: "en",
+  barStyle: "modern"
 };
 
 const listeners = new Set<(next: GraphicsSettings) => void>();
@@ -43,7 +46,11 @@ export function loadGraphicsSettings(): GraphicsSettings {
       parsed.voiceLanguage === "off"
         ? parsed.voiceLanguage
         : "en";
-    return { quality, fps, gameLanguage, voiceLanguage };
+    const barStyle: BarStyle =
+      parsed.barStyle === "classic" || parsed.barStyle === "modern"
+        ? parsed.barStyle
+        : "modern";
+    return { quality, fps, gameLanguage, voiceLanguage, barStyle };
   } catch {
     return DEFAULT_GRAPHICS_SETTINGS;
   }
@@ -91,11 +98,17 @@ export function useGraphicsSettings() {
     saveGraphicsSettings(next);
   }, []);
 
+  const setBarStyle = useCallback((barStyle: BarStyle) => {
+    const next: GraphicsSettings = { ...loadGraphicsSettings(), barStyle };
+    saveGraphicsSettings(next);
+  }, []);
+
   return {
     settings,
     setQuality,
     setFps,
     setGameLanguage,
-    setVoiceLanguage
+    setVoiceLanguage,
+    setBarStyle
   };
 }

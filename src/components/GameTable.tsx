@@ -114,8 +114,6 @@ export function GameTable({
   const [playAnimTrigger, setPlayAnimTrigger] = useState(0);
   const [slamAnimTrigger, setSlamAnimTrigger] = useState(0);
 
-  // Floating center claim banner visibility
-  const [claimBanner, setClaimBanner] = useState<{ text: string; key: number } | null>(null);
   const [activeTaunt, setActiveTaunt] = useState<{
     seatId: SeatId;
     playerName: string;
@@ -133,7 +131,6 @@ export function GameTable({
   const botTimerRef = useRef<number | null>(null);
   const timeoutGuardRef = useRef<string | null>(null);
   const lastPhaseSoundRef = useRef<string>("");
-  const lastClaimSeenRef = useRef<number>(0);
   const lastTauntSeenRef = useRef<number>(0);
   const lastBurySeenRef = useRef<number>(0);
   const [activeBuryBanner, setActiveBuryBanner] = useState<string | null>(null);
@@ -199,28 +196,6 @@ export function GameTable({
     room?.tablePileCount,
     graphicsSettings.voiceLanguage
   ]);
-
-  // Show floating bold white center claim text whenever a fresh play happens
-  useEffect(() => {
-    if (!room?.lastPlay || room.phase !== "playing") {
-      setClaimBanner(null);
-      return;
-    }
-    if (room.lastPlay.playedAt === lastClaimSeenRef.current) return;
-    lastClaimSeenRef.current = room.lastPlay.playedAt;
-
-    const claimedCount = room.lastPlay.claimedCount ?? room.lastPlay.count;
-    const rankWord = getRankClaimLabel(room.lastPlay.claimedRank, claimedCount, lang);
-    setClaimBanner({
-      text: `${room.lastPlay.playerName.toUpperCase()} ${t.claimsWord}: ${claimedCount} ${rankWord}`,
-      key: room.lastPlay.playedAt
-    });
-
-    const timer = window.setTimeout(() => {
-      setClaimBanner((curr) => (curr?.key === room.lastPlay?.playedAt ? null : curr));
-    }, 3400);
-    return () => window.clearTimeout(timer);
-  }, [room?.lastPlay?.playedAt, room?.phase, lang, t.claimsWord]);
 
   // Sync incoming Emote/Taunt bubbles + Voice Clips from Firebase RTDB
   useEffect(() => {
@@ -656,7 +631,7 @@ export function GameTable({
     }
 
     setLookOffset((prev) => ({
-      yaw: Math.max(-0.78, Math.min(0.78, prev.yaw - dx * 0.0042)),
+      yaw: Math.max(-0.78, Math.min(0.78, prev.yaw + dx * 0.0042)),
       pitch: Math.max(-0.34, Math.min(0.28, prev.pitch - dy * 0.0034))
     }));
   }
@@ -699,14 +674,6 @@ export function GameTable({
   const winnerSeat =
     room.winnerSeatId !== null ? room.seats[String(room.winnerSeatId)] ?? null : null;
 
-  const latestClaimSubtitle = room.lastPlay
-    ? `${room.lastPlay.playerName} ${t.claimsWord.toLowerCase()}: ${room.lastPlay.claimedCount ?? room.lastPlay.count} ${getRankClaimLabel(room.lastPlay.claimedRank, room.lastPlay.claimedCount ?? room.lastPlay.count, lang)}`
-    : room.phase === "lobby"
-      ? `${t.room} ${room.roomCode} · ${occupiedSeats.length}/4 ${t.seatedCount}`
-      : room.turnSeatId !== null
-        ? `${room.seats[String(room.turnSeatId)]?.username ?? "Player"} ${t.toPlayDeclare}`
-        : t.dragToLook;
-
   return (
     <div
       className="relative w-full h-screen overflow-hidden bg-[#0A0807] text-[#F7F2E7] select-none touch-none"
@@ -744,22 +711,15 @@ export function GameTable({
         dir={isRtl ? "rtl" : "ltr"}
         className="pointer-events-none absolute top-0 inset-x-0 z-20 px-4 sm:px-6 pt-4 flex items-start justify-between gap-4"
       >
-        {/* Top-Left: Bold Condensed Gold/White Table Header + Latest Claim Subtitle */}
+        {/* Top-Left: Compact Seat / Room Label (no game title or claim banner) */}
         <div className="pointer-events-auto max-w-[54vw] sm:max-w-md">
-          <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-wide leading-none drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-            {room.phase === "lobby" ? (
-              <span className="text-[#F1C974]">
-                {t.room} {room.roomCode}
-              </span>
-            ) : (
-              <span className="text-[#F1C974]">{t.brand}</span>
-            )}
-          </h1>
-          <p className="mt-1.5 text-xs sm:text-sm font-semibold text-[#E5DDD0] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
-            {latestClaimSubtitle}
-          </p>
+          {room.phase === "lobby" && (
+            <p className="font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none text-[#F1C974] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              {t.room} {room.roomCode}
+            </p>
+          )}
           {mySeat && (
-            <p className="mt-0.5 text-[11px] font-medium text-[#D4A34A] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
+            <p className="text-xs font-semibold text-[#D4A34A] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
               {t.seatLabel} {mySeat.seatId + 1} · {mySeat.username}
             </p>
           )}
@@ -934,15 +894,6 @@ export function GameTable({
           >
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
-          </div>
-        )}
-
-        {/* Bold Floating Claim Callout Directly Over Center Pile */}
-        {room.phase === "playing" && claimBanner && (
-          <div className="px-5 py-2 rounded-xl bg-[#0D0B0A]/75 border border-white/15 shadow-2xl">
-            <p className="font-display text-lg sm:text-2xl font-extrabold tracking-wider text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-              {claimBanner.text}
-            </p>
           </div>
         )}
 

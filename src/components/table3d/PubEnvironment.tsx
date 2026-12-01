@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { SeatId } from "../../types/game";
-import type { GraphicsQuality } from "../../utils/graphicsSettings";
+import type { BarStyle, GraphicsQuality } from "../../utils/graphicsSettings";
 import {
   getFloorWoodTexture,
   getSaloonWallTexture,
@@ -16,6 +16,7 @@ interface PubEnvironmentProps {
   isSoftwareGl: boolean;
   mySeatIndex: SeatId;
   quality: GraphicsQuality;
+  barStyle?: BarStyle;
 }
 
 function SaloonChair({
@@ -499,10 +500,16 @@ function VolumetricSaloonBeams() {
   );
 }
 
-export function PubEnvironment({ isSoftwareGl, mySeatIndex, quality }: PubEnvironmentProps) {
+export function PubEnvironment({
+  isSoftwareGl,
+  mySeatIndex,
+  quality,
+  barStyle = "modern"
+}: PubEnvironmentProps) {
   const { gl, scene } = useThree();
   const shadowsEnabled = !isSoftwareGl && quality !== "low";
   const shadowMapSize = quality === "high" ? 2048 : 1024;
+  const isClassic = barStyle === "classic";
 
   // Procedural RoomEnvironment reflection map for rich brass, gold, and bottle highlights
   useEffect(() => {
@@ -555,11 +562,17 @@ export function PubEnvironment({ isSoftwareGl, mySeatIndex, quality }: PubEnviro
   return (
     <group>
       {/* Warm Rustic Frontier Saloon Backdrop & Dusty Amber Fog */}
-      <color attach="background" args={["#140D08"]} />
-      <fogExp2 attach="fog" args={["#140D08", 0.088]} />
+      <color attach="background" args={[isClassic ? "#191009" : "#140D08"]} />
+      <fogExp2 attach="fog" args={[isClassic ? "#191009" : "#140D08", isClassic ? 0.075 : 0.088]} />
 
       {/* Warm/Cool Balanced Cinematic Lighting Rig (extra warm fill on Low mode) */}
-      <hemisphereLight args={["#7A5E42", "#22140B", quality === "low" ? 1.05 : 0.72]} />
+      <hemisphereLight
+        args={[
+          isClassic ? "#8C6B48" : "#7A5E42",
+          isClassic ? "#2B180D" : "#22140B",
+          quality === "low" ? 1.05 : isClassic ? 0.85 : 0.72
+        ]}
+      />
       {quality === "low" && <ambientLight color="#FFD399" intensity={0.45} />}
 
       {/* Main Overhead Hanging Brass Saloon Lamp Spotlight */}
@@ -717,17 +730,15 @@ export function PubEnvironment({ isSoftwareGl, mySeatIndex, quality }: PubEnviro
       {/* chair looks toward its corresponding side of the bar room.           */}
       {/* ==================================================================== */}
       <group rotation={[0, mySeatIndex * (Math.PI / 2), 0]}>
-        <EnvModelErrorBoundary
-          fallback={
-            <ProceduralSaloonInterior
-              saloonWallTex={saloonWallTex}
-              floorTex={floorTex}
-              sheetTex={sheetTex}
-              backBarBottles={backBarBottles}
-            />
-          }
-        >
-          <Suspense
+        {isClassic ? (
+          <ProceduralSaloonInterior
+            saloonWallTex={saloonWallTex}
+            floorTex={floorTex}
+            sheetTex={sheetTex}
+            backBarBottles={backBarBottles}
+          />
+        ) : (
+          <EnvModelErrorBoundary
             fallback={
               <ProceduralSaloonInterior
                 saloonWallTex={saloonWallTex}
@@ -737,9 +748,20 @@ export function PubEnvironment({ isSoftwareGl, mySeatIndex, quality }: PubEnviro
               />
             }
           >
-            <LoadedOldBarModel shadowsEnabled={shadowsEnabled} />
-          </Suspense>
-        </EnvModelErrorBoundary>
+            <Suspense
+              fallback={
+                <ProceduralSaloonInterior
+                  saloonWallTex={saloonWallTex}
+                  floorTex={floorTex}
+                  sheetTex={sheetTex}
+                  backBarBottles={backBarBottles}
+                />
+              }
+            >
+              <LoadedOldBarModel shadowsEnabled={shadowsEnabled} />
+            </Suspense>
+          </EnvModelErrorBoundary>
+        )}
       </group>
     </group>
   );
@@ -814,7 +836,7 @@ function LoadedOldBarModel({ shadowsEnabled }: { shadowsEnabled: boolean }) {
     });
 
     return clone;
-  }, [scene, isSoftwareGl]);
+  }, [scene, shadowsEnabled]);
 
   return <primitive object={prepared} />;
 }

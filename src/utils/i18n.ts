@@ -135,6 +135,10 @@ export interface Translations {
   fpsDesc: string;
   gameLanguageLabel: string;
   voiceLanguageLabel: string;
+  barStyleLabel: string;
+  barStyleModern: string;
+  barStyleClassic: string;
+  barStyleDesc: string;
   langEnglish: string;
   langArabic: string;
   voiceOff: string;
@@ -302,6 +306,10 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     fpsDesc: "30 FPS saves battery on entry-level phones; 60 or 90 FPS delivers fluid motion.",
     gameLanguageLabel: "Game Language",
     voiceLanguageLabel: "Voice Language",
+    barStyleLabel: "Bar Style",
+    barStyleModern: "Modern Tavern",
+    barStyleClassic: "Classic Saloon",
+    barStyleDesc: "Switch between the 3D tavern model and the classic wood saloon interior.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "Off",
@@ -467,6 +475,10 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     fpsDesc: "30 إطار يوفر البطارية؛ 60 أو 90 إطار لحركة فائقة السلاسة.",
     gameLanguageLabel: "لغة اللعبة",
     voiceLanguageLabel: "لغة الصوت",
+    barStyleLabel: "طراز البار",
+    barStyleModern: "الحانة الحديثة",
+    barStyleClassic: "الصالون الكلاسيكي",
+    barStyleDesc: "بدّل بين نموذج الحانة ثلاثي الأبعاد والصالون الخشبي الكلاسيكي.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "صامت",

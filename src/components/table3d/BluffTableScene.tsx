@@ -193,6 +193,7 @@ export function BluffTableScene({
           isSoftwareGl={isSoftwareGl}
           mySeatIndex={mySeatIndex}
           quality={quality}
+          barStyle={graphicsSettings.barStyle}
         />
 
         {/* Three Opponents positioned by relativeSeat = (seatId - mySeatIndex + 4) % 4 */}

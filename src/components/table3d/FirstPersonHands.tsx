@@ -14,6 +14,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { SkeletonUtils } from "three-stdlib";
 import type { Card, SeatId } from "../../types/game";
+import type { CameraMode } from "../../utils/graphicsSettings";
 import { SEAT_AVATAR_URLS } from "./OpponentCharacter";
 import { getCardBackTexture, getCardFaceTexture } from "./textures";
 
@@ -30,6 +31,9 @@ interface FirstPersonHandsProps {
   slamAnimTrigger: number;
   isRevealPhase: boolean;
   eliminated: boolean;
+  cameraMode?: CameraMode;
+  activeTurnRelativeSeat?: 0 | 1 | 2 | 3 | null;
+  isChoosingCards?: boolean;
 }
 
 const _targetLookAt = new THREE.Vector3();
@@ -480,7 +484,10 @@ export function FirstPersonHands({
   playAnimTrigger,
   slamAnimTrigger,
   isRevealPhase,
-  eliminated
+  eliminated,
+  cameraMode = "locked",
+  activeTurnRelativeSeat = null,
+  isChoosingCards = false
 }: FirstPersonHandsProps) {
   const { camera } = useThree();
   const leftRigRef = useRef<THREE.Group>(null);
@@ -527,20 +534,67 @@ export function FirstPersonHands({
         ? Math.sin(t * 75) * 0.02
         : 0;
 
-    const targetFov = isRevealPhase ? 46 : zoomLevel === 2 ? 32 : inspectCards ? 50 : 58;
+    const effectiveInspect =
+      inspectCards || (cameraMode === "locked" && isChoosingCards && !isRevealPhase);
+
+    let targetFov = 58;
+    let camZ = 1.56;
+    let baseCamY = 1.26;
+    let yaw = 0;
+    let pitch = -0.14;
+
+    if (cameraMode === "free") {
+      targetFov = isRevealPhase ? 46 : zoomLevel === 2 ? 32 : inspectCards ? 50 : 58;
+      camZ = zoomLevel === 2 ? 1.38 : inspectCards ? 1.52 : 1.56;
+      baseCamY = inspectCards ? 1.22 : 1.26;
+      yaw = isRevealPhase ? 0 : inspectCards ? -0.16 : lookOffset.yaw;
+      pitch = isRevealPhase ? -0.18 : inspectCards ? -0.44 : -0.14 + lookOffset.pitch;
+    } else if (isRevealPhase) {
+      targetFov = 46;
+      camZ = 1.56;
+      baseCamY = 1.26;
+      yaw = 0;
+      pitch = -0.18;
+    } else if (zoomLevel === 2) {
+      targetFov = 32;
+      camZ = 1.38;
+      baseCamY = 1.26;
+      yaw = 0;
+      pitch = -0.14;
+    } else if (effectiveInspect) {
+      targetFov = 50;
+      camZ = 1.52;
+      baseCamY = 1.22;
+      yaw = -0.14;
+      pitch = -0.38;
+    } else if (activeTurnRelativeSeat === 1) {
+      targetFov = 54;
+      camZ = 1.54;
+      baseCamY = 1.26;
+      yaw = -0.64;
+      pitch = -0.07;
+    } else if (activeTurnRelativeSeat === 2) {
+      targetFov = 54;
+      camZ = 1.54;
+      baseCamY = 1.26;
+      yaw = 0;
+      pitch = -0.07;
+    } else if (activeTurnRelativeSeat === 3) {
+      targetFov = 54;
+      camZ = 1.54;
+      baseCamY = 1.26;
+      yaw = 0.64;
+      pitch = -0.07;
+    }
+
     if (Math.abs(perspCam.fov - targetFov) > 0.05) {
       perspCam.fov = THREE.MathUtils.damp(perspCam.fov, targetFov, 7, delta);
       perspCam.updateProjectionMatrix();
     }
 
-    const camZ = zoomLevel === 2 ? 1.38 : inspectCards ? 1.52 : 1.56;
-    const camY = (inspectCards ? 1.22 : 1.26) + breatheY + slamShake;
+    const camY = baseCamY + breatheY + slamShake;
     _baseCamPos.set(breatheX, camY, camZ);
     camera.position.lerp(_baseCamPos, 1 - Math.exp(-7 * delta));
-
-    // Seated eye-level look pitch (-0.14) frames tabletop, all 3 opponents, and bar room
-    const yaw = isRevealPhase ? 0 : inspectCards ? -0.16 : lookOffset.yaw;
-    const pitch = isRevealPhase ? -0.18 : inspectCards ? -0.44 : -0.14 + lookOffset.pitch;
 
     const lookDist = 2.0;
     _targetLookAt.set(
@@ -555,12 +609,12 @@ export function FirstPersonHands({
     // FOREGROUND PRIVATE CARD FAN (ALIGNED WITH AVATAR LEFT HAND)
     // ======================================================================
     if (leftRigRef.current) {
-      const targetLX = inspectCards ? -0.1 : -0.28;
+      const targetLX = effectiveInspect ? -0.1 : -0.28;
       const targetLY =
-        (eliminated ? 0.62 : inspectCards ? 1.0 : 0.94) + Math.sin(t * 1.45) * 0.006;
-      const targetLZ = inspectCards ? 1.15 : 1.12;
-      const targetRotX = inspectCards ? -0.18 : -0.26;
-      const targetRotY = inspectCards ? 0.14 : 0.34;
+        (eliminated ? 0.62 : effectiveInspect ? 1.0 : 0.94) + Math.sin(t * 1.45) * 0.006;
+      const targetLZ = effectiveInspect ? 1.15 : 1.12;
+      const targetRotX = effectiveInspect ? -0.18 : -0.26;
+      const targetRotY = effectiveInspect ? 0.14 : 0.34;
 
       leftRigRef.current.position.x = THREE.MathUtils.damp(
         leftRigRef.current.position.x,

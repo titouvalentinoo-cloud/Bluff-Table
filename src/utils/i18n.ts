@@ -85,6 +85,8 @@ export interface Translations {
   claimAce: string;
   claimKing: string;
   claimQueen: string;
+  playLockedPrefix: string;
+  roundLockedLabel: string;
   aceSingular: string;
   acePlural: string;
   kingSingular: string;
@@ -139,6 +141,10 @@ export interface Translations {
   barStyleModern: string;
   barStyleClassic: string;
   barStyleDesc: string;
+  cameraModeLabel: string;
+  cameraLocked: string;
+  cameraFreeLook: string;
+  cameraModeDesc: string;
   langEnglish: string;
   langArabic: string;
   voiceOff: string;
@@ -253,6 +259,8 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     claimAce: "CLAIM ACE",
     claimKing: "CLAIM KING",
     claimQueen: "CLAIM QUEEN",
+    playLockedPrefix: "PLAY AS",
+    roundLockedLabel: "Round locked to",
     aceSingular: "ACE",
     acePlural: "ACES",
     kingSingular: "KING",
@@ -310,6 +318,11 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     barStyleModern: "Modern Tavern",
     barStyleClassic: "Classic Saloon",
     barStyleDesc: "Switch between the 3D tavern model and the classic wood saloon interior.",
+    cameraModeLabel: "Camera Mode",
+    cameraLocked: "Locked",
+    cameraFreeLook: "Free Look",
+    cameraModeDesc:
+      "Locked automatically follows the active player and tilts to your cards; Free Look lets you drag to look around.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "Off",
@@ -425,6 +438,8 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     claimAce: "آس (A)",
     claimKing: "ملك (K)",
     claimQueen: "ملكة (Q)",
+    playLockedPrefix: "العب كـ",
+    roundLockedLabel: "الجولة مقفلة على",
     aceSingular: "آس",
     acePlural: "آس",
     kingSingular: "ملك",
@@ -479,6 +494,11 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     barStyleModern: "الحانة الحديثة",
     barStyleClassic: "الصالون الكلاسيكي",
     barStyleDesc: "بدّل بين نموذج الحانة ثلاثي الأبعاد والصالون الخشبي الكلاسيكي.",
+    cameraModeLabel: "وضع الكاميرا",
+    cameraLocked: "تثبيت الكاميرا",
+    cameraFreeLook: "نظرة حرة",
+    cameraModeDesc:
+      "تثبيت الكاميرا يتتبع اللاعب النشط ويميل لأوراقك تلقائياً؛ نظرة حرة تتيح لك السحب للنظر حولك.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "صامت",

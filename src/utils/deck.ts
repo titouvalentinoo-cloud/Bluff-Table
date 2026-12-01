@@ -205,7 +205,8 @@ export function decideBotAction(
   lastPlay: LastPlay | null,
   otherPlayersWithCards: number,
   tablePileCount = 0,
-  lastPlayPlayerCardCount = 1
+  lastPlayPlayerCardCount = 1,
+  activeRoundRank: TargetRank | null = null
 ): BotDecision {
   if (
     lastPlay &&
@@ -232,8 +233,35 @@ export function decideBotAction(
     }
   }
 
-  // Group hand by rank to see strongest truthful play
   const jokers = hand.filter((c) => c.rank === "JOKER");
+
+  // If the round rank is already locked, bot MUST declare activeRoundRank
+  if (activeRoundRank !== null) {
+    const matching = hand.filter((c) => c.rank === activeRoundRank);
+    const truthfulPool = [...matching, ...jokers];
+    if (truthfulPool.length > 0 && Math.random() < 0.72) {
+      const maxCount = Math.min(3, truthfulPool.length);
+      const playCount = maxCount >= 2 && Math.random() < 0.5 ? Math.min(2, maxCount) : 1;
+      return {
+        type: "play",
+        cardIds: truthfulPool.slice(0, playCount).map((c) => c.id),
+        claimedRank: activeRoundRank
+      };
+    }
+
+    const nonMatching = hand.filter((c) => c.rank !== activeRoundRank && c.rank !== "JOKER");
+    const bluffPool = nonMatching.length > 0 ? nonMatching : hand;
+    const maxBluff = Math.min(3, bluffPool.length);
+    const bluffCount =
+      tablePileCount >= 6 ? 1 : maxBluff >= 2 && Math.random() < 0.35 ? 2 : 1;
+    return {
+      type: "play",
+      cardIds: bluffPool.slice(0, Math.min(bluffCount, bluffPool.length)).map((c) => c.id),
+      claimedRank: activeRoundRank
+    };
+  }
+
+  // Start of a new round (activeRoundRank === null): choose best truthful rank or bluff
   const rankGroups = TARGET_RANKS.map((rank) => ({
     rank,
     cards: hand.filter((c) => c.rank === rank)

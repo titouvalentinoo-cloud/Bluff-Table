@@ -92,6 +92,7 @@ export interface RoomState {
   phase: RoomPhase;
   roundNumber: number;
   targetRank: TargetRank | null;
+  activeRoundRank?: TargetRank | null;
   turnSeatId: SeatId | null;
   turnDeadline: number | null;
   tablePile?: Card[];

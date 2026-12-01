@@ -5,6 +5,7 @@ export type TargetFps = 30 | 60 | 90;
 export type GameLanguage = "en" | "ar";
 export type VoiceLanguage = "en" | "ar" | "off";
 export type BarStyle = "modern" | "classic";
+export type CameraMode = "locked" | "free";
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
@@ -12,6 +13,7 @@ export interface GraphicsSettings {
   gameLanguage: GameLanguage;
   voiceLanguage: VoiceLanguage;
   barStyle: BarStyle;
+  cameraMode: CameraMode;
 }
 
 const STORAGE_KEY = "bluff_table_graphics_v1";
@@ -21,7 +23,8 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   fps: 60,
   gameLanguage: "en",
   voiceLanguage: "en",
-  barStyle: "modern"
+  barStyle: "modern",
+  cameraMode: "locked"
 };
 
 const listeners = new Set<(next: GraphicsSettings) => void>();
@@ -50,7 +53,11 @@ export function loadGraphicsSettings(): GraphicsSettings {
       parsed.barStyle === "classic" || parsed.barStyle === "modern"
         ? parsed.barStyle
         : "modern";
-    return { quality, fps, gameLanguage, voiceLanguage, barStyle };
+    const cameraMode: CameraMode =
+      parsed.cameraMode === "free" || parsed.cameraMode === "locked"
+        ? parsed.cameraMode
+        : "locked";
+    return { quality, fps, gameLanguage, voiceLanguage, barStyle, cameraMode };
   } catch {
     return DEFAULT_GRAPHICS_SETTINGS;
   }
@@ -103,12 +110,18 @@ export function useGraphicsSettings() {
     saveGraphicsSettings(next);
   }, []);
 
+  const setCameraMode = useCallback((cameraMode: CameraMode) => {
+    const next: GraphicsSettings = { ...loadGraphicsSettings(), cameraMode };
+    saveGraphicsSettings(next);
+  }, []);
+
   return {
     settings,
     setQuality,
     setFps,
     setGameLanguage,
     setVoiceLanguage,
-    setBarStyle
+    setBarStyle,
+    setCameraMode
   };
 }

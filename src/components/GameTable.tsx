@@ -318,6 +318,7 @@ export function GameTable({
     const capturedOthers = countOtherPlayersWithCards(room.seats, room.hands, capturedSeatId);
     const capturedLastPlay = room.lastPlay;
     const capturedPileCount = room.tablePileCount ?? 0;
+    const capturedActiveRoundRank = room.activeRoundRank ?? null;
     const capturedLastPlayerCards = capturedLastPlay
       ? (room.seats[String(capturedLastPlay.seatId)]?.cardCount ?? 1)
       : 1;
@@ -343,7 +344,8 @@ export function GameTable({
         capturedLastPlay,
         capturedOthers,
         capturedPileCount,
-        capturedLastPlayerCards
+        capturedLastPlayerCards,
+        capturedActiveRoundRank
       );
 
       try {
@@ -395,6 +397,7 @@ export function GameTable({
     room?.turnSeatId,
     room?.tablePileCount,
     room?.buriedPileCount,
+    room?.activeRoundRank,
     room?.roomCode,
     isHost
   ]);
@@ -428,7 +431,8 @@ export function GameTable({
         } else if (hand.length > 0) {
           const chosen = hand[0];
           const autoRank: TargetRank =
-            chosen.rank === "JOKER" ? pickRandomTargetRank() : chosen.rank;
+            room.activeRoundRank ??
+            (chosen.rank === "JOKER" ? pickRandomTargetRank() : chosen.rank);
           await playCardsFaceDown(room.roomCode, activeSeat.seatId, [chosen.id], autoRank);
         }
       } catch {
@@ -613,14 +617,22 @@ export function GameTable({
     window.setTimeout(() => setCopied(false), 1600);
   }
 
-  // Smooth free-look head-turn drag handlers
+  // Smooth free-look head-turn drag handlers (active only in Free Look mode)
+  useEffect(() => {
+    if (graphicsSettings.cameraMode !== "free") {
+      dragRef.current.active = false;
+      setLookOffset({ yaw: 0, pitch: 0 });
+    }
+  }, [graphicsSettings.cameraMode]);
+
   function handleViewportPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (graphicsSettings.cameraMode !== "free") return;
     if ((e.target as HTMLElement).closest("button, [data-hud-interactive='true']")) return;
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   }
 
   function handleViewportPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!dragRef.current.active) return;
+    if (graphicsSettings.cameraMode !== "free" || !dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.x;
     const dy = e.clientY - dragRef.current.y;
     dragRef.current.x = e.clientX;
@@ -1163,6 +1175,15 @@ export function GameTable({
               ) : (
                 <span>
                   <strong className="text-[#F1C974]">{t.yourTurnHint}</strong> ({selectedIds.length}/3)
+                  {room.activeRoundRank && (
+                    <>
+                      {" "}
+                      · {t.roundLockedLabel}{" "}
+                      <strong className="text-[#FCA5A5]">
+                        {getRankClaimLabel(room.activeRoundRank, 2, lang)}
+                      </strong>
+                    </>
+                  )}
                 </span>
               )
             ) : (
@@ -1230,26 +1251,38 @@ export function GameTable({
           </div>
         )}
 
-        {/* Free-Declaration Claim Buttons (when 1-3 cards selected on your turn) */}
+        {/* Claim / Play Buttons (when 1-3 cards selected on your turn) */}
         {room.phase === "playing" && isMyTurn && !mustCallLiar && selectedIds.length >= 1 && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {(
-              [
-                { rank: "A", label: t.claimAce },
-                { rank: "K", label: t.claimKing },
-                { rank: "Q", label: t.claimQueen }
-              ] as const
-            ).map(({ rank, label }) => (
+            {room.activeRoundRank ? (
               <button
-                key={rank}
                 type="button"
-                onClick={() => handlePlaySelected(rank)}
+                onClick={() => handlePlaySelected(room.activeRoundRank!)}
                 disabled={actionBusy}
-                className="px-4 py-2.5 rounded-full bg-[#D4A34A] hover:bg-[#E5B85C] disabled:opacity-40 text-[#14100C] font-extrabold text-xs tracking-wide shadow-[0_6px_22px_rgba(212,163,74,0.45)] transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+                className="px-5 py-2.5 rounded-full bg-[#D4A34A] hover:bg-[#E5B85C] disabled:opacity-40 text-[#14100C] font-extrabold text-xs tracking-wide shadow-[0_6px_22px_rgba(212,163,74,0.45)] transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
               >
-                {label} · {selectedIds.length} {getRankClaimLabel(rank, selectedIds.length, lang)}
+                {t.playLockedPrefix} · {selectedIds.length}{" "}
+                {getRankClaimLabel(room.activeRoundRank, selectedIds.length, lang)}
               </button>
-            ))}
+            ) : (
+              (
+                [
+                  { rank: "A", label: t.claimAce },
+                  { rank: "K", label: t.claimKing },
+                  { rank: "Q", label: t.claimQueen }
+                ] as const
+              ).map(({ rank, label }) => (
+                <button
+                  key={rank}
+                  type="button"
+                  onClick={() => handlePlaySelected(rank)}
+                  disabled={actionBusy}
+                  className="px-4 py-2.5 rounded-full bg-[#D4A34A] hover:bg-[#E5B85C] disabled:opacity-40 text-[#14100C] font-extrabold text-xs tracking-wide shadow-[0_6px_22px_rgba(212,163,74,0.45)] transition-transform active:scale-95 whitespace-nowrap cursor-pointer touch-manipulation"
+                >
+                  {label} · {selectedIds.length} {getRankClaimLabel(rank, selectedIds.length, lang)}
+                </button>
+              ))
+            )}
           </div>
         )}
 

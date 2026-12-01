@@ -176,6 +176,7 @@ function normalizeRoom(raw: RoomState | null): RoomState | null {
     },
     tablePile: raw.tablePile ?? [],
     tablePileCount: raw.tablePileCount ?? (raw.tablePile?.length ?? 0),
+    activeRoundRank: raw.activeRoundRank ?? null,
     buriedPile: raw.buriedPile ?? [],
     buriedPileCount: raw.buriedPileCount ?? (raw.buriedPile?.length ?? 0),
     lastBury: raw.lastBury ?? null,
@@ -856,6 +857,7 @@ function buildDealtRound(
     phase: "playing",
     roundNumber: resetStrikes ? 1 : room.roundNumber + 1,
     targetRank: pickRandomTargetRank(),
+    activeRoundRank: null,
     turnSeatId: starter,
     turnDeadline: Date.now() + TURN_DURATION_MS,
     tablePile: [],
@@ -991,9 +993,11 @@ export async function playCardsFaceDown(
     };
 
     const nextPile = [...(normalized.tablePile ?? []), ...playedCards];
+    const effectiveRank: TargetRank = normalized.activeRoundRank ?? claimedRank;
     normalized.tablePile = nextPile;
     normalized.tablePileCount = nextPile.length;
-    normalized.targetRank = claimedRank;
+    normalized.activeRoundRank = effectiveRank;
+    normalized.targetRank = effectiveRank;
 
     normalized.lastPlay = {
       seatId,
@@ -1001,7 +1005,7 @@ export async function playCardsFaceDown(
       count: playedCards.length,
       claimedCount: playedCards.length,
       cards: playedCards,
-      claimedRank,
+      claimedRank: effectiveRank,
       playedAt: Date.now()
     };
 
@@ -1176,9 +1180,10 @@ export async function callLiar(roomCode: string, challengerSeatId: SeatId): Prom
       cardCount: updatedLoserHand.length
     };
 
-    // Clear the center pile immediately in state
+    // Clear the center pile and reset activeRoundRank immediately on challenge
     normalized.tablePile = [];
     normalized.tablePileCount = 0;
+    normalized.activeRoundRank = null;
 
     // If the accused told the truth and has 0 cards left, they finish!
     let accusedFinishedRank: number | null = null;
@@ -1328,6 +1333,7 @@ export async function advanceAfterReveal(roomCode: string, expectedRound: number
       phase: "playing",
       roundNumber: normalized.roundNumber + 1,
       targetRank: pickRandomTargetRank(),
+      activeRoundRank: null,
       turnSeatId: nextTurn,
       turnDeadline: Date.now() + TURN_DURATION_MS,
       tablePile: [],
@@ -1384,6 +1390,7 @@ export async function resetRoomToLobby(roomCode: string): Promise<void> {
     normalized.phase = "lobby";
     normalized.roundNumber = 0;
     normalized.targetRank = null;
+    normalized.activeRoundRank = null;
     normalized.turnSeatId = null;
     normalized.turnDeadline = null;
     normalized.tablePile = [];

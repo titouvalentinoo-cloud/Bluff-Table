@@ -142,6 +142,10 @@ export function BluffTableScene({
   const isRevealPhase = room.phase === "reveal";
   const isLobby = room.phase === "lobby";
   const mySeatIndex: SeatId = mySeat ? mySeat.seatId : 0;
+  const activeTurnRelativeSeat: 0 | 1 | 2 | 3 | null =
+    room.phase === "playing" && room.turnSeatId !== null
+      ? (((room.turnSeatId - mySeatIndex + 4) % 4) as 0 | 1 | 2 | 3)
+      : null;
   const opponents = getOccupiedSeats(room.seats).filter((s) => s.seatId !== mySeatIndex);
 
   const { quality, fps } = graphicsSettings;
@@ -263,6 +267,9 @@ export function BluffTableScene({
           slamAnimTrigger={slamAnimTrigger}
           isRevealPhase={isRevealPhase}
           eliminated={Boolean(mySeat?.eliminated)}
+          cameraMode={graphicsSettings.cameraMode}
+          activeTurnRelativeSeat={activeTurnRelativeSeat}
+          isChoosingCards={canSelectCards && selectedIds.length > 0}
         />
       </Canvas>
     </div>

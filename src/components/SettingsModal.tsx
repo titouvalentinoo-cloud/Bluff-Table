@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { Gauge, Globe, Palette, Sliders, Volume2, X } from "lucide-react";
+import { Camera, Gauge, Globe, Palette, Sliders, Volume2, X } from "lucide-react";
 import type {
   BarStyle,
+  CameraMode,
   GameLanguage,
   GraphicsQuality,
   GraphicsSettings,
@@ -18,6 +19,7 @@ interface SettingsModalProps {
   onChangeGameLanguage: (lang: GameLanguage) => void;
   onChangeVoiceLanguage: (lang: VoiceLanguage) => void;
   onChangeBarStyle: (barStyle: BarStyle) => void;
+  onChangeCameraMode: (cameraMode: CameraMode) => void;
   onClose: () => void;
 }
 
@@ -35,6 +37,7 @@ export function SettingsModal({
   onChangeGameLanguage,
   onChangeVoiceLanguage,
   onChangeBarStyle,
+  onChangeCameraMode,
   onClose
 }: SettingsModalProps) {
   useEffect(() => {
@@ -165,6 +168,40 @@ export function SettingsModal({
                 );
               })}
             </div>
+          </div>
+
+          {/* Camera Look Mode Segmented Controls */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Camera className="w-4 h-4 text-[#D4A34A]" />
+              <label className="text-sm font-semibold text-[#F7F2E7]">{t.cameraModeLabel}</label>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#0E0B0A] border border-white/10">
+              {(
+                [
+                  { value: "locked", label: t.cameraLocked },
+                  { value: "free", label: t.cameraFreeLook }
+                ] as const
+              ).map((opt) => {
+                const active = settings.cameraMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChangeCameraMode(opt.value)}
+                    aria-pressed={active}
+                    className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                      active
+                        ? "bg-[#D4A34A] text-[#14100C] shadow-md"
+                        : "text-[#B5A998] hover:text-[#F7F2E7] hover:bg-white/5"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-[#9C8F7F]">{t.cameraModeDesc}</p>
           </div>
 
           {/* Bar Style / Room Theme Segmented Controls */}

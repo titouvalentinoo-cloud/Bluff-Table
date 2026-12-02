@@ -25,7 +25,9 @@ export default function App() {
     setGameLanguage,
     setVoiceLanguage,
     setBarStyle,
-    setCameraMode
+    setCameraMode,
+    setLightingEnabled,
+    setTimeMode
   } = useGraphicsSettings();
 
   useEffect(() => {
@@ -108,6 +110,8 @@ export default function App() {
         onChangeVoiceLanguage={setVoiceLanguage}
         onChangeBarStyle={setBarStyle}
         onChangeCameraMode={setCameraMode}
+        onChangeLightingEnabled={setLightingEnabled}
+        onChangeTimeMode={setTimeMode}
         onClose={() => setSettingsOpen(false)}
       />
     </>

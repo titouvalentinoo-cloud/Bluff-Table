@@ -600,17 +600,17 @@ export function OpponentCharacter({
           lockX={false}
           lockY={false}
           lockZ={false}
-          position={[0, 2.32, 0]}
+          position={[0, 2.04, 0]}
         >
-          <Html center distanceFactor={4.5} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+          <Html center distanceFactor={4.4} zIndexRange={[14, 0]} style={{ pointerEvents: "none" }}>
             <div
-              className="w-[90px] h-[90px] rounded-2xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_10px_28px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1.5 select-none"
+              className="w-[70px] h-[70px] rounded-xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_8px_22px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1 select-none"
               aria-label={`Claimed ${activeClaim.count} ${activeClaim.rank}`}
             >
-              <span className="font-mono-tabular text-4xl font-black leading-none text-[#111111]">
+              <span className="font-mono-tabular text-2xl font-black leading-none text-[#111111]">
                 {activeClaim.count}
               </span>
-              <span className="font-display text-4xl font-black leading-none text-[#DC2626]">
+              <span className="font-display text-2xl font-black leading-none text-[#DC2626]">
                 {activeClaim.rank}
               </span>
             </div>
@@ -618,53 +618,75 @@ export function OpponentCharacter({
         </Billboard>
       )}
 
-      {/* Floating 3D Nameplate, Turn Status & Taunt Speech Bubble */}
+      {/* Compact 3D Speech Bubble beside Character's Head/Shoulder */}
+      {tauntText && (
+        <Html
+          position={[0.38, 1.48, 0.08]}
+          center
+          distanceFactor={4.5}
+          zIndexRange={[12, 0]}
+          style={{ pointerEvents: "none" }}
+        >
+          <div
+            dir={gameLanguage === "ar" ? "rtl" : "ltr"}
+            className="relative max-w-[122px] px-2 py-1 rounded-xl bg-[#FAF8F2]/96 text-[#14100C] text-[10.5px] leading-tight font-bold shadow-lg border border-[#D4A34A]/85 text-center break-words select-none"
+          >
+            <span>{tauntText}</span>
+            {/* Tiny pointer tail aimed toward the character's mouth */}
+            <span
+              aria-hidden="true"
+              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-0 h-0 border-y-[4px] border-y-transparent border-r-[6px] border-r-[#FAF8F2]"
+            />
+          </div>
+        </Html>
+      )}
+
+      {/* Compact Floating 3D Nameplate & Card-Count Tag Above Character's Head */}
       <Html
-        position={[0, 1.88, 0]}
+        position={[0, 1.7, 0]}
         center
-        distanceFactor={4.8}
+        distanceFactor={4.5}
         zIndexRange={[10, 0]}
         style={{ pointerEvents: "none" }}
       >
-        <div className="flex flex-col items-center gap-1.5 select-none">
-          {tauntText && (
-            <div className="px-3 py-1 rounded-lg bg-[#F7F2E7] text-[#14100C] text-xs font-bold shadow-xl whitespace-nowrap border border-[#D4A34A]">
-              &ldquo;{tauntText}&rdquo;
-            </div>
-          )}
-
+        <div className="flex flex-col items-center select-none">
           <div
             dir={gameLanguage === "ar" ? "rtl" : "ltr"}
-            className={`px-2.5 py-1 rounded-lg border text-center whitespace-nowrap shadow-lg ${
+            className={`px-2 py-0.5 rounded-lg border text-center whitespace-nowrap transition-all ${
               seat.finishRank
-                ? "bg-[#193322]/92 border-[#4ADE80]/60 text-[#BBF7D0]"
+                ? "bg-[#193322]/92 border-[#4ADE80]/60 text-[#BBF7D0] shadow-md"
                 : isActiveTurn
-                  ? "bg-[#241B11]/95 border-[#D4A34A] text-[#F7F2E7]"
-                  : "bg-[#120F0D]/88 border-white/15 text-[#E5DDD0]"
+                  ? "bg-[#241B11]/95 border-[#F1C974] text-[#F7F2E7] shadow-[0_0_14px_rgba(241,201,116,0.55)]"
+                  : "bg-[#120F0D]/88 border-white/15 text-[#E5DDD0] shadow-md"
             }`}
           >
-            <div className="text-xs font-bold tracking-wide flex items-center justify-center gap-1.5">
+            <div className="text-[11px] font-bold tracking-wide flex items-center justify-center gap-1.5 leading-tight">
               <span>{seat.username}</span>
+              {!seat.isBot && (
+                <span className="px-1 py-px rounded bg-[#D4A34A]/20 border border-[#D4A34A]/45 text-[9px] font-semibold text-[#F1C974]">
+                  P{seat.seatId + 1}
+                </span>
+              )}
               {seat.finishRank ? (
-                <span className="font-mono-tabular text-[11px] text-[#86EFAC]">
+                <span className="font-mono-tabular text-[10px] text-[#86EFAC]">
                   {formatRankLocalized(seat.finishRank, gameLanguage)}
                 </span>
               ) : !isLobby ? (
-                <span className="font-mono-tabular text-[11px] text-[#F1C974]">
+                <span className="font-mono-tabular text-[10px] text-[#F1C974]">
                   {seat.cardCount} {seat.cardCount === 1 ? t.cardWord : t.cardsWord}
                 </span>
               ) : null}
             </div>
             {isLobby ? (
               <div
-                className={`text-[10px] font-medium ${
+                className={`text-[9px] font-medium leading-tight ${
                   seat.ready ? "text-[#86EFAC]" : "text-[#A69A8A]"
                 }`}
               >
                 {seat.ready ? t.ready : t.wait}
               </div>
             ) : isActiveTurn ? (
-              <div className="text-[10px] font-mono-tabular font-bold text-[#F1C974] flex items-center justify-center gap-1">
+              <div className="text-[9px] font-mono-tabular font-bold text-[#F1C974] flex items-center justify-center gap-1 leading-tight">
                 <span>{seat.isBot ? t.thinking : t.acting}</span>
                 {seat.isBot ? (
                   <span className="inline-flex tracking-widest animate-pulse">•••</span>

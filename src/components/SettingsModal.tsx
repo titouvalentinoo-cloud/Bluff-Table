@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Camera, Gauge, Globe, Palette, Sliders, Volume2, X } from "lucide-react";
+import { Camera, Gauge, Globe, Moon, Palette, Sliders, Sun, Volume2, X } from "lucide-react";
 import type {
   BarStyle,
   CameraMode,
@@ -7,6 +7,7 @@ import type {
   GraphicsQuality,
   GraphicsSettings,
   TargetFps,
+  TimeOfDayMode,
   VoiceLanguage
 } from "../utils/graphicsSettings";
 import { getTranslations } from "../utils/i18n";
@@ -20,6 +21,8 @@ interface SettingsModalProps {
   onChangeVoiceLanguage: (lang: VoiceLanguage) => void;
   onChangeBarStyle: (barStyle: BarStyle) => void;
   onChangeCameraMode: (cameraMode: CameraMode) => void;
+  onChangeLightingEnabled: (enabled: boolean) => void;
+  onChangeTimeMode: (mode: TimeOfDayMode) => void;
   onClose: () => void;
 }
 
@@ -38,6 +41,8 @@ export function SettingsModal({
   onChangeVoiceLanguage,
   onChangeBarStyle,
   onChangeCameraMode,
+  onChangeLightingEnabled,
+  onChangeTimeMode,
   onClose
 }: SettingsModalProps) {
   useEffect(() => {
@@ -264,6 +269,74 @@ export function SettingsModal({
               })}
             </div>
             <p className="text-xs text-[#B5A998] leading-relaxed">{activeQualityMeta.description}</p>
+          </div>
+
+          {/* Lighting (ON / OFF) inside Graphics section */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Sun className="w-4 h-4 text-[#D4A34A]" />
+              <label className="text-sm font-semibold text-[#F7F2E7]">{t.lightingLabel}</label>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#0E0B0A] border border-white/10">
+              {(
+                [
+                  { value: true, label: t.lightingOn },
+                  { value: false, label: t.lightingOff }
+                ] as const
+              ).map((opt) => {
+                const active = settings.lightingEnabled === opt.value;
+                return (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    onClick={() => onChangeLightingEnabled(opt.value)}
+                    aria-pressed={active}
+                    className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                      active
+                        ? "bg-[#D4A34A] text-[#14100C] shadow-md"
+                        : "text-[#B5A998] hover:text-[#F7F2E7] hover:bg-white/5"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-[#9C8F7F]">{t.lightingDesc}</p>
+          </div>
+
+          {/* Mode (Morning / Night) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Moon className="w-4 h-4 text-[#D4A34A]" />
+              <label className="text-sm font-semibold text-[#F7F2E7]">{t.timeModeLabel}</label>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-[#0E0B0A] border border-white/10">
+              {(
+                [
+                  { value: "morning", label: t.timeModeMorning },
+                  { value: "night", label: t.timeModeNight }
+                ] as const
+              ).map((opt) => {
+                const active = settings.timeMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChangeTimeMode(opt.value)}
+                    aria-pressed={active}
+                    className={`py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer touch-manipulation whitespace-nowrap ${
+                      active
+                        ? "bg-[#D4A34A] text-[#14100C] shadow-md"
+                        : "text-[#B5A998] hover:text-[#F7F2E7] hover:bg-white/5"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-[#9C8F7F]">{t.timeModeDesc}</p>
           </div>
 
           {/* Frame Rate (FPS) Segmented Controls */}

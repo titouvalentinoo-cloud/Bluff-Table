@@ -148,7 +148,7 @@ export function BluffTableScene({
       : null;
   const opponents = getOccupiedSeats(room.seats).filter((s) => s.seatId !== mySeatIndex);
 
-  const { quality, fps } = graphicsSettings;
+  const { quality, fps, lightingEnabled, timeMode } = graphicsSettings;
   const dpr: [number, number] | number = isSoftwareGl
     ? 1
     : quality === "low"
@@ -157,7 +157,7 @@ export function BluffTableScene({
         ? [1, 1.35]
         : [1, 2];
   const shadowsProp: boolean | "percentage" | "soft" =
-    isSoftwareGl || quality === "low"
+    !lightingEnabled || isSoftwareGl || quality === "low"
       ? false
       : quality === "medium"
         ? "percentage"
@@ -198,6 +198,8 @@ export function BluffTableScene({
           mySeatIndex={mySeatIndex}
           quality={quality}
           barStyle={graphicsSettings.barStyle}
+          lightingEnabled={lightingEnabled}
+          timeMode={timeMode}
         />
 
         {/* Three Opponents positioned by relativeSeat = (seatId - mySeatIndex + 4) % 4 */}

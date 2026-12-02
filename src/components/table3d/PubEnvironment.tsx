@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { SeatId } from "../../types/game";
-import type { BarStyle, GraphicsQuality } from "../../utils/graphicsSettings";
+import type { BarStyle, GraphicsQuality, TimeOfDayMode } from "../../utils/graphicsSettings";
 import {
   getFloorWoodTexture,
   getSaloonWallTexture,
@@ -17,6 +17,8 @@ interface PubEnvironmentProps {
   mySeatIndex: SeatId;
   quality: GraphicsQuality;
   barStyle?: BarStyle;
+  lightingEnabled?: boolean;
+  timeMode?: TimeOfDayMode;
 }
 
 function SaloonChair({
@@ -504,12 +506,15 @@ export function PubEnvironment({
   isSoftwareGl,
   mySeatIndex,
   quality,
-  barStyle = "modern"
+  barStyle = "modern",
+  lightingEnabled = true,
+  timeMode = "night"
 }: PubEnvironmentProps) {
   const { gl, scene } = useThree();
-  const shadowsEnabled = !isSoftwareGl && quality !== "low";
+  const shadowsEnabled = lightingEnabled && !isSoftwareGl && quality !== "low";
   const shadowMapSize = quality === "high" ? 2048 : 1024;
   const isClassic = barStyle === "classic";
+  const isMorning = timeMode === "morning";
 
   // Procedural RoomEnvironment reflection map for rich brass, gold, and bottle highlights
   useEffect(() => {
@@ -561,45 +566,108 @@ export function PubEnvironment({
 
   return (
     <group>
-      {/* Warm Rustic Frontier Saloon Backdrop & Dusty Amber Fog */}
-      <color attach="background" args={[isClassic ? "#191009" : "#140D08"]} />
-      <fogExp2 attach="fog" args={[isClassic ? "#191009" : "#140D08", isClassic ? 0.075 : 0.088]} />
-
-      {/* Warm/Cool Balanced Cinematic Lighting Rig (extra warm fill on Low mode) */}
-      <hemisphereLight
+      {/* Bar Backdrop & Fog (Morning daylight vs Moody Night) */}
+      <color
+        attach="background"
+        args={[isMorning ? "#2C2016" : isClassic ? "#16100C" : "#100B0A"]}
+      />
+      <fogExp2
+        attach="fog"
         args={[
-          isClassic ? "#8C6B48" : "#7A5E42",
-          isClassic ? "#2B180D" : "#22140B",
-          quality === "low" ? 1.05 : isClassic ? 0.85 : 0.72
+          isMorning ? "#2C2016" : isClassic ? "#16100C" : "#100B0A",
+          isMorning ? 0.042 : isClassic ? 0.075 : 0.088
         ]}
       />
-      {quality === "low" && <ambientLight color="#FFD399" intensity={0.45} />}
 
-      {/* Main Overhead Hanging Brass Saloon Lamp Spotlight */}
-      <spotLight
-        position={[0, 2.6, 0.14]}
-        angle={0.98}
-        penumbra={0.68}
-        intensity={quality === "low" ? 11.2 : 10.5}
-        distance={11}
-        decay={1.4}
-        color="#FFC878"
-        castShadow={shadowsEnabled}
-        shadow-mapSize-width={shadowMapSize}
-        shadow-mapSize-height={shadowMapSize}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.025}
-      />
+      {lightingEnabled ? (
+        <>
+          {/* Full Dynamic Lighting Rig: Morning Daylight vs Moody Night */}
+          <hemisphereLight
+            args={[
+              isMorning ? "#FFF2D6" : "#3D4866",
+              isMorning ? "#5A402A" : "#181422",
+              isMorning ? 1.25 : quality === "low" ? 0.95 : 0.68
+            ]}
+          />
+          <ambientLight
+            color={isMorning ? "#FFF2D6" : "#2A3550"}
+            intensity={isMorning ? 0.45 : quality === "low" ? 0.55 : 0.38}
+          />
 
-      {/* Warm Back-Bar Pendant Illumination */}
-      <pointLight position={[-1.1, 2.25, -3.55]} intensity={2.4} distance={6.5} color="#FF9E3D" />
-      <pointLight position={[1.1, 2.25, -3.55]} intensity={2.4} distance={6.5} color="#FF9E3D" />
+          {/* Morning Sun / Window Daylight Streaming In */}
+          {isMorning && (
+            <directionalLight
+              position={[3.6, 4.4, 2.8]}
+              intensity={1.85}
+              color="#FFF2D6"
+              castShadow={shadowsEnabled}
+              shadow-mapSize-width={shadowMapSize}
+              shadow-mapSize-height={shadowMapSize}
+              shadow-bias={-0.0004}
+            />
+          )}
 
-      {/* Warm Left Piano Sconce Accent */}
-      <pointLight position={[-3.3, 1.9, -0.9]} intensity={1.7} distance={5.2} color="#FFB257" />
+          {/* Main Overhead Hanging Brass Saloon Lamp Spotlight */}
+          <spotLight
+            position={[0, 2.6, 0.14]}
+            angle={0.98}
+            penumbra={0.68}
+            intensity={isMorning ? 5.2 : quality === "low" ? 11.4 : 11.0}
+            distance={11}
+            decay={1.4}
+            color={isMorning ? "#FFE4B5" : "#FFAA44"}
+            castShadow={shadowsEnabled}
+            shadow-mapSize-width={shadowMapSize}
+            shadow-mapSize-height={shadowMapSize}
+            shadow-bias={-0.0004}
+            shadow-normalBias={0.025}
+          />
 
-      {/* Subtle Cool Side Rim Light for Natural Character Separation */}
-      <directionalLight position={[-3.8, 3.0, 2.4]} intensity={0.48} color="#8BA2BF" />
+          {/* Warm Back-Bar Pendant Illumination */}
+          <pointLight
+            position={[-1.1, 2.25, -3.55]}
+            intensity={isMorning ? 1.1 : 2.6}
+            distance={6.5}
+            color="#FFAA44"
+          />
+          <pointLight
+            position={[1.1, 2.25, -3.55]}
+            intensity={isMorning ? 1.1 : 2.6}
+            distance={6.5}
+            color="#FFAA44"
+          />
+
+          {/* Warm Left Piano Sconce Accent */}
+          <pointLight
+            position={[-3.3, 1.9, -0.9]}
+            intensity={isMorning ? 0.8 : 1.8}
+            distance={5.2}
+            color="#FFAA44"
+          />
+
+          {/* Subtle Side Rim Light for Natural Character Separation */}
+          <directionalLight
+            position={[-3.8, 3.0, 2.4]}
+            intensity={isMorning ? 0.7 : 0.55}
+            color={isMorning ? "#FFF2D6" : "#6F82B8"}
+          />
+        </>
+      ) : (
+        <>
+          {/* Lighting OFF: Basic flat ambient visibility for maximum FPS */}
+          <hemisphereLight
+            args={[
+              isMorning ? "#FFF6E5" : "#D6DFEE",
+              isMorning ? "#5A4532" : "#282230",
+              isMorning ? 1.5 : 1.25
+            ]}
+          />
+          <ambientLight
+            color={isMorning ? "#FFF2D6" : "#BCC8E0"}
+            intensity={isMorning ? 0.9 : 0.8}
+          />
+        </>
+      )}
 
       {/* Hanging Overhead Brass Saloon Chandelier Lamp */}
       <group position={[0, 2.68, 0]}>
@@ -611,7 +679,7 @@ export function PubEnvironment({
           <cylinderGeometry args={[0.065, 0.085, 0.14, 14]} />
           <meshStandardMaterial color="#B5893C" roughness={0.3} metalness={0.88} />
         </mesh>
-        <mesh position={[0, 0, 0]} castShadow>
+        <mesh position={[0, 0, 0]} castShadow={shadowsEnabled}>
           <coneGeometry args={[0.4, 0.25, 24, 1, true]} />
           <meshStandardMaterial
             color="#8B6328"
@@ -624,8 +692,8 @@ export function PubEnvironment({
           <sphereGeometry args={[0.08, 14, 14]} />
           <meshStandardMaterial
             color="#FFF5D6"
-            emissive="#FFBC54"
-            emissiveIntensity={3.5}
+            emissive="#FFAA44"
+            emissiveIntensity={lightingEnabled ? (isMorning ? 1.5 : 3.5) : 0.4}
             roughness={0.15}
           />
         </mesh>

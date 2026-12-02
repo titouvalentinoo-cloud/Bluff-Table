@@ -132,6 +132,9 @@ export function GameTable({
   const timeoutGuardRef = useRef<string | null>(null);
   const lastPhaseSoundRef = useRef<string>("");
   const lastTauntSeenRef = useRef<number>(0);
+  const lastPlaySpeechRef = useRef<number>(0);
+  const lastRevealSpeechRef = useRef<number>(0);
+  const speechTimerRef = useRef<number | null>(null);
   const lastBurySeenRef = useRef<number>(0);
   const [activeBuryBanner, setActiveBuryBanner] = useState<string | null>(null);
   const [postPlayTauntOpen, setPostPlayTauntOpen] = useState(false);
@@ -221,16 +224,60 @@ export function GameTable({
       playerName: taunt.playerName,
       text: resolvedText
     });
-    const timer = window.setTimeout(() => {
+    if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = window.setTimeout(() => {
       setActiveTaunt(null);
-    }, 3400);
-    return () => window.clearTimeout(timer);
+      speechTimerRef.current = null;
+    }, 2500);
   }, [
     room?.lastTaunt?.sentAt,
     graphicsSettings.voiceLanguage,
     t.tauntNotLying,
     t.tauntDefinitelyLying
   ]);
+
+  // Compact speech bubble when any character plays cards or calls "Liar!" (auto-fades in 2.5s)
+  useEffect(() => {
+    const play = room?.lastPlay;
+    if (!play || room?.phase !== "playing" || play.playedAt === lastPlaySpeechRef.current) return;
+    if (Date.now() - play.playedAt > 5000) return;
+    lastPlaySpeechRef.current = play.playedAt;
+    const count = play.claimedCount ?? play.count;
+    const label = getRankClaimLabel(play.claimedRank, count, lang);
+    setActiveTaunt({
+      seatId: play.seatId,
+      playerName: play.playerName,
+      text: `${count} ${label}!`
+    });
+    if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = window.setTimeout(() => {
+      setActiveTaunt(null);
+      speechTimerRef.current = null;
+    }, 2500);
+  }, [room?.lastPlay?.playedAt, room?.phase, lang]);
+
+  useEffect(() => {
+    const challenge = room?.challengeResult;
+    if (
+      room?.phase !== "reveal" ||
+      !challenge ||
+      challenge.resolvedAt === lastRevealSpeechRef.current
+    ) {
+      return;
+    }
+    if (Date.now() - challenge.resolvedAt > 5000) return;
+    lastRevealSpeechRef.current = challenge.resolvedAt;
+    setActiveTaunt({
+      seatId: challenge.challengerSeatId,
+      playerName: challenge.challengerName,
+      text: t.callLiar
+    });
+    if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
+    speechTimerRef.current = window.setTimeout(() => {
+      setActiveTaunt(null);
+      speechTimerRef.current = null;
+    }, 2500);
+  }, [room?.phase, room?.challengeResult?.resolvedAt, t.callLiar]);
 
   // Brief status toast + voice clip whenever any player or bot buries a 4-of-a-kind set
   useEffect(() => {
@@ -723,23 +770,25 @@ export function GameTable({
         dir={isRtl ? "rtl" : "ltr"}
         className="pointer-events-none absolute top-0 inset-x-0 z-20 px-4 sm:px-6 pt-4 flex items-start justify-between gap-4"
       >
-        {/* Top-Left: Compact Seat / Room Label (no game title or claim banner) */}
-        <div className="pointer-events-auto max-w-[54vw] sm:max-w-md">
+        {/* Top-Left: Room Code in Lobby only (clean empty corner during match) */}
+        <div className="pointer-events-auto max-w-[40vw] sm:max-w-md">
           {room.phase === "lobby" && (
-            <p className="font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none text-[#F1C974] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-              {t.room} {room.roomCode}
-            </p>
-          )}
-          {mySeat && (
-            <p className="text-xs font-semibold text-[#D4A34A] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
-              {t.seatLabel} {mySeat.seatId + 1} · {mySeat.username}
-            </p>
+            <>
+              <p className="font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none text-[#F1C974] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+                {t.room} {room.roomCode}
+              </p>
+              {mySeat && (
+                <p className="mt-0.5 text-xs font-semibold text-[#D4A34A] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] truncate">
+                  {t.seatLabel} {mySeat.seatId + 1} · {mySeat.username}
+                </p>
+              )}
+            </>
           )}
         </div>
 
-        {/* Top-Center: Compact Card Count / Finish Badge + Pile Count + Turn Timer + Local Claim Badge */}
-        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-4 flex flex-col items-center gap-2.5">
-          <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-full bg-[#120E0C]/85 border border-[#D4A34A]/30 shadow-xl">
+        {/* Top-Center: Compact Card Count / Finish Badge + Pile Count + Trash + Timer + Mini Claim Icon */}
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-3 sm:top-4 z-20 flex items-center justify-center gap-2 max-w-[72vw]">
+          <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-3.5 py-1.5 rounded-full bg-[#120E0C]/85 border border-[#D4A34A]/30 shadow-xl whitespace-nowrap">
             <div className="flex items-center gap-1.5" aria-label="Your hand status">
               {mySeat?.finishRank ? (
                 <span className="font-mono-tabular text-xs sm:text-sm font-bold text-[#86EFAC]">
@@ -785,13 +834,13 @@ export function GameTable({
             mySeat &&
             room.lastPlay.seatId === mySeat.seatId && (
               <div
-                className="w-[90px] h-[90px] rounded-2xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_10px_28px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1.5 select-none"
+                className="min-w-[34px] h-[34px] px-1.5 rounded-lg bg-[#FAF8F2] border border-[#1A1512] shadow-lg flex items-center justify-center gap-0.5 select-none shrink-0"
                 aria-label={`Your active claim: ${room.lastPlay.claimedCount ?? room.lastPlay.count} ${room.lastPlay.claimedRank}`}
               >
-                <span className="font-mono-tabular text-4xl font-black leading-none text-[#111111]">
+                <span className="font-mono-tabular text-xs sm:text-sm font-black leading-none text-[#111111]">
                   {room.lastPlay.claimedCount ?? room.lastPlay.count}
                 </span>
-                <span className="font-display text-4xl font-black leading-none text-[#DC2626]">
+                <span className="font-display text-xs sm:text-sm font-black leading-none text-[#DC2626]">
                   {room.lastPlay.claimedRank}
                 </span>
               </div>

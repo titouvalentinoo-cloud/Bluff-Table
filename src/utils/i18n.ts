@@ -145,6 +145,14 @@ export interface Translations {
   cameraLocked: string;
   cameraFreeLook: string;
   cameraModeDesc: string;
+  lightingLabel: string;
+  lightingOn: string;
+  lightingOff: string;
+  lightingDesc: string;
+  timeModeLabel: string;
+  timeModeMorning: string;
+  timeModeNight: string;
+  timeModeDesc: string;
   langEnglish: string;
   langArabic: string;
   voiceOff: string;
@@ -323,6 +331,15 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     cameraFreeLook: "Free Look",
     cameraModeDesc:
       "Locked automatically follows the active player and tilts to your cards; Free Look lets you drag to look around.",
+    lightingLabel: "Lighting",
+    lightingOn: "ON",
+    lightingOff: "OFF",
+    lightingDesc:
+      "Turn off extra dynamic lights and shadows for maximum FPS on low-end phones.",
+    timeModeLabel: "Mode",
+    timeModeMorning: "Morning",
+    timeModeNight: "Night",
+    timeModeDesc: "Switch between bright warm daylight and moody evening bar lighting.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "Off",
@@ -499,6 +516,14 @@ export const TRANSLATIONS: Record<GameLanguage, Translations> = {
     cameraFreeLook: "نظرة حرة",
     cameraModeDesc:
       "تثبيت الكاميرا يتتبع اللاعب النشط ويميل لأوراقك تلقائياً؛ نظرة حرة تتيح لك السحب للنظر حولك.",
+    lightingLabel: "الإضاءة",
+    lightingOn: "تشغيل",
+    lightingOff: "إيقاف",
+    lightingDesc: "أوقف الإضاءة الديناميكية والظلال الإضافية لأقصى سرعة على الهواتف الاقتصادية.",
+    timeModeLabel: "الوضع",
+    timeModeMorning: "صباح",
+    timeModeNight: "ليل",
+    timeModeDesc: "بدّل بين ضوء النهار الدافئ وإضاءة المساء الهادئة في البار.",
     langEnglish: "English",
     langArabic: "العربية",
     voiceOff: "صامت",

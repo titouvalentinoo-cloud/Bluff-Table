@@ -6,6 +6,7 @@ export type GameLanguage = "en" | "ar";
 export type VoiceLanguage = "en" | "ar" | "off";
 export type BarStyle = "modern" | "classic";
 export type CameraMode = "locked" | "free";
+export type TimeOfDayMode = "morning" | "night";
 
 export interface GraphicsSettings {
   quality: GraphicsQuality;
@@ -14,6 +15,8 @@ export interface GraphicsSettings {
   voiceLanguage: VoiceLanguage;
   barStyle: BarStyle;
   cameraMode: CameraMode;
+  lightingEnabled: boolean;
+  timeMode: TimeOfDayMode;
 }
 
 const STORAGE_KEY = "bluff_table_graphics_v1";
@@ -24,7 +27,9 @@ export const DEFAULT_GRAPHICS_SETTINGS: GraphicsSettings = {
   gameLanguage: "en",
   voiceLanguage: "en",
   barStyle: "modern",
-  cameraMode: "locked"
+  cameraMode: "locked",
+  lightingEnabled: true,
+  timeMode: "night"
 };
 
 const listeners = new Set<(next: GraphicsSettings) => void>();
@@ -57,7 +62,22 @@ export function loadGraphicsSettings(): GraphicsSettings {
       parsed.cameraMode === "free" || parsed.cameraMode === "locked"
         ? parsed.cameraMode
         : "locked";
-    return { quality, fps, gameLanguage, voiceLanguage, barStyle, cameraMode };
+    const lightingEnabled: boolean =
+      typeof parsed.lightingEnabled === "boolean" ? parsed.lightingEnabled : true;
+    const timeMode: TimeOfDayMode =
+      parsed.timeMode === "morning" || parsed.timeMode === "night"
+        ? parsed.timeMode
+        : "night";
+    return {
+      quality,
+      fps,
+      gameLanguage,
+      voiceLanguage,
+      barStyle,
+      cameraMode,
+      lightingEnabled,
+      timeMode
+    };
   } catch {
     return DEFAULT_GRAPHICS_SETTINGS;
   }
@@ -115,6 +135,16 @@ export function useGraphicsSettings() {
     saveGraphicsSettings(next);
   }, []);
 
+  const setLightingEnabled = useCallback((lightingEnabled: boolean) => {
+    const next: GraphicsSettings = { ...loadGraphicsSettings(), lightingEnabled };
+    saveGraphicsSettings(next);
+  }, []);
+
+  const setTimeMode = useCallback((timeMode: TimeOfDayMode) => {
+    const next: GraphicsSettings = { ...loadGraphicsSettings(), timeMode };
+    saveGraphicsSettings(next);
+  }, []);
+
   return {
     settings,
     setQuality,
@@ -122,6 +152,8 @@ export function useGraphicsSettings() {
     setGameLanguage,
     setVoiceLanguage,
     setBarStyle,
-    setCameraMode
+    setCameraMode,
+    setLightingEnabled,
+    setTimeMode
   };
 }

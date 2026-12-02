@@ -1,5 +1,5 @@
 import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
-import { Billboard, Html, useGLTF } from "@react-three/drei";
+import { Html, useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SkeletonUtils } from "three-stdlib";
@@ -48,7 +48,7 @@ interface OpponentCharacterProps {
   lastPlayAt: number;
   isFlinching: boolean;
   tauntText: string | null;
-  activeClaim?: { count: number; rank: TargetRank } | null;
+  speechClaim?: { count: number; rank: TargetRank } | null;
   gameLanguage?: GameLanguage;
 }
 
@@ -284,7 +284,7 @@ function LoadedRpmCharacter({
   lastPlayAt: number;
   isFlinching: boolean;
   tauntText: string | null;
-  activeClaim?: { count: number; rank: TargetRank } | null;
+  speechClaim?: { count: number; rank: TargetRank } | null;
   gameLanguage?: GameLanguage;
 }) {
   const { scene } = useGLTF(MODEL_URLS[archetype]);
@@ -573,7 +573,7 @@ export function OpponentCharacter({
   lastPlayAt,
   isFlinching,
   tauntText,
-  activeClaim,
+  speechClaim,
   gameLanguage = "en"
 }: OpponentCharacterProps) {
   const t = getTranslations(gameLanguage);
@@ -593,33 +593,8 @@ export function OpponentCharacter({
         </Suspense>
       </AvatarErrorBoundary>
 
-      {/* Camera-Facing Square Claim Plaque Above Character's Head */}
-      {activeClaim && (
-        <Billboard
-          follow={true}
-          lockX={false}
-          lockY={false}
-          lockZ={false}
-          position={[0, 2.04, 0]}
-        >
-          <Html center distanceFactor={4.4} zIndexRange={[14, 0]} style={{ pointerEvents: "none" }}>
-            <div
-              className="w-[70px] h-[70px] rounded-xl bg-[#FAF8F2] border-2 border-[#1A1512] shadow-[0_8px_22px_rgba(0,0,0,0.8)] flex items-center justify-center gap-1 select-none"
-              aria-label={`Claimed ${activeClaim.count} ${activeClaim.rank}`}
-            >
-              <span className="font-mono-tabular text-2xl font-black leading-none text-[#111111]">
-                {activeClaim.count}
-              </span>
-              <span className="font-display text-2xl font-black leading-none text-[#DC2626]">
-                {activeClaim.rank}
-              </span>
-            </div>
-          </Html>
-        </Billboard>
-      )}
-
       {/* Compact 3D Speech Bubble beside Character's Head/Shoulder */}
-      {tauntText && (
+      {(speechClaim || tauntText) && (
         <Html
           position={[0.38, 1.48, 0.08]}
           center
@@ -629,9 +604,23 @@ export function OpponentCharacter({
         >
           <div
             dir={gameLanguage === "ar" ? "rtl" : "ltr"}
-            className="relative max-w-[122px] px-2 py-1 rounded-xl bg-[#FAF8F2]/96 text-[#14100C] text-[10.5px] leading-tight font-bold shadow-lg border border-[#D4A34A]/85 text-center break-words select-none"
+            className="relative max-w-[122px] px-2 py-1 rounded-xl bg-[#FAF8F2]/96 text-[#14100C] text-[10.5px] leading-tight font-bold shadow-lg border border-[#D4A34A]/85 flex items-center justify-center text-center break-words select-none"
           >
-            <span>{tauntText}</span>
+            {speechClaim ? (
+              <div
+                className="min-w-[28px] h-[32px] px-1.5 rounded-md bg-white border border-[#1A1512]/80 shadow-sm flex items-center justify-center gap-0.5"
+                aria-label={`Claimed ${speechClaim.count} ${speechClaim.rank}`}
+              >
+                <span className="font-mono-tabular text-sm font-black leading-none text-[#111111]">
+                  {speechClaim.count}
+                </span>
+                <span className="font-display text-sm font-black leading-none text-[#DC2626]">
+                  {speechClaim.rank}
+                </span>
+              </div>
+            ) : (
+              <span>{tauntText}</span>
+            )}
             {/* Tiny pointer tail aimed toward the character's mouth */}
             <span
               aria-hidden="true"

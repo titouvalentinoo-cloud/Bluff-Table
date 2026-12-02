@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import type { Card, RoomState, SeatId, SeatPlayer } from "../../types/game";
+import type { Card, RoomState, SeatId, SeatPlayer, TargetRank } from "../../types/game";
 import { getOccupiedSeats } from "../../utils/deck";
 import type { GraphicsSettings, TargetFps } from "../../utils/graphicsSettings";
 import { CenterTablePile } from "./CenterTablePile";
@@ -23,7 +23,11 @@ interface BluffTableSceneProps {
   inspectCards: boolean;
   playAnimTrigger: number;
   slamAnimTrigger: number;
-  activeTaunt: { seatId: SeatId; text: string } | null;
+  activeTaunt: {
+    seatId: SeatId;
+    text?: string;
+    claim?: { count: number; rank: TargetRank };
+  } | null;
   graphicsSettings: GraphicsSettings;
 }
 
@@ -215,17 +219,8 @@ export function BluffTableScene({
             isRevealPhase &&
             room.challengeResult !== null &&
             room.challengeResult.loserSeatId === seat.seatId;
-          const seatTaunt =
-            activeTaunt && activeTaunt.seatId === seat.seatId ? activeTaunt.text : null;
-          const activeClaim =
-            room.phase === "playing" &&
-            room.lastPlay &&
-            room.lastPlay.seatId === seat.seatId
-              ? {
-                  count: room.lastPlay.claimedCount ?? room.lastPlay.count,
-                  rank: room.lastPlay.claimedRank
-                }
-              : null;
+          const seatSpeech =
+            activeTaunt && activeTaunt.seatId === seat.seatId ? activeTaunt : null;
 
           return (
             <OpponentCharacter
@@ -239,8 +234,8 @@ export function BluffTableScene({
               secondsLeft={secondsLeft}
               lastPlayAt={lastPlayAt}
               isFlinching={isFlinching}
-              tauntText={seatTaunt}
-              activeClaim={activeClaim}
+              tauntText={seatSpeech?.text ?? null}
+              speechClaim={seatSpeech?.claim ?? null}
               gameLanguage={graphicsSettings.gameLanguage}
             />
           );

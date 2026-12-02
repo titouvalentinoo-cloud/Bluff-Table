@@ -117,7 +117,8 @@ export function GameTable({
   const [activeTaunt, setActiveTaunt] = useState<{
     seatId: SeatId;
     playerName: string;
-    text: string;
+    text?: string;
+    claim?: { count: number; rank: TargetRank };
   } | null>(null);
 
   // Drag-to-look pointer tracking
@@ -236,25 +237,24 @@ export function GameTable({
     t.tauntDefinitelyLying
   ]);
 
-  // Compact speech bubble when any character plays cards or calls "Liar!" (auto-fades in 2.5s)
+  // Compact speech bubble with mini card graphic when any character plays cards (auto-fades in 2.5s)
   useEffect(() => {
     const play = room?.lastPlay;
     if (!play || room?.phase !== "playing" || play.playedAt === lastPlaySpeechRef.current) return;
     if (Date.now() - play.playedAt > 5000) return;
     lastPlaySpeechRef.current = play.playedAt;
     const count = play.claimedCount ?? play.count;
-    const label = getRankClaimLabel(play.claimedRank, count, lang);
     setActiveTaunt({
       seatId: play.seatId,
       playerName: play.playerName,
-      text: `${count} ${label}!`
+      claim: { count, rank: play.claimedRank }
     });
     if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
     speechTimerRef.current = window.setTimeout(() => {
       setActiveTaunt(null);
       speechTimerRef.current = null;
     }, 2500);
-  }, [room?.lastPlay?.playedAt, room?.phase, lang]);
+  }, [room?.lastPlay?.playedAt, room?.phase]);
 
   useEffect(() => {
     const challenge = room?.challengeResult;
@@ -759,7 +759,11 @@ export function GameTable({
         inspectCards={inspectCards}
         playAnimTrigger={playAnimTrigger}
         slamAnimTrigger={slamAnimTrigger}
-        activeTaunt={activeTaunt ? { seatId: activeTaunt.seatId, text: activeTaunt.text } : null}
+        activeTaunt={
+          activeTaunt
+            ? { seatId: activeTaunt.seatId, text: activeTaunt.text, claim: activeTaunt.claim }
+            : null
+        }
         graphicsSettings={graphicsSettings}
       />
 
@@ -828,23 +832,6 @@ export function GameTable({
               </>
             )}
           </div>
-
-          {room.phase === "playing" &&
-            room.lastPlay &&
-            mySeat &&
-            room.lastPlay.seatId === mySeat.seatId && (
-              <div
-                className="min-w-[34px] h-[34px] px-1.5 rounded-lg bg-[#FAF8F2] border border-[#1A1512] shadow-lg flex items-center justify-center gap-0.5 select-none shrink-0"
-                aria-label={`Your active claim: ${room.lastPlay.claimedCount ?? room.lastPlay.count} ${room.lastPlay.claimedRank}`}
-              >
-                <span className="font-mono-tabular text-xs sm:text-sm font-black leading-none text-[#111111]">
-                  {room.lastPlay.claimedCount ?? room.lastPlay.count}
-                </span>
-                <span className="font-display text-xs sm:text-sm font-black leading-none text-[#DC2626]">
-                  {room.lastPlay.claimedRank}
-                </span>
-              </div>
-            )}
         </div>
 
         {/* Top-Right: Clean Circular White Gear/Settings Button */}
@@ -970,7 +957,7 @@ export function GameTable({
         )}
 
         {/* Viewer's Own Sent Taunt Bubble */}
-        {activeTaunt && mySeat && activeTaunt.seatId === mySeat.seatId && (
+        {activeTaunt?.text && mySeat && activeTaunt.seatId === mySeat.seatId && (
           <div className="px-4 py-1.5 rounded-xl bg-[#F7F2E7] text-[#14100C] text-xs sm:text-sm font-bold shadow-xl border border-[#D4A34A]">
             You: &ldquo;{activeTaunt.text}&rdquo;
           </div>
